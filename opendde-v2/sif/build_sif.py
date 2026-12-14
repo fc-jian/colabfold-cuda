@@ -14,7 +14,7 @@ from test_dispatch import test
 HERE=Path(__file__).resolve().parent
 STOCK='e68af37da2007cf6b9b6de9a765ae2d947d3e96b3cec50555b2d11a436b71bd9'
 V8='0e79f5ba648f09d84f139c1f2e3c4547c5adc8c6ecca3dcbea05566dd18977e0'
-IMAGE='cf-cuda-v9.sif'
+IMAGE='cf-cuda-od2-fast-x64-cu12.sif'
 
 def sha(path):
     h=hashlib.sha256()

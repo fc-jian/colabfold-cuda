@@ -1,8 +1,10 @@
-# cf-cuda v9 image with original-engine fallback
+# cf-cuda-od2-fast-x64-cu12 with original-engine fallback
 
 [Native build](../../README.md) · [Dispatch code](dispatch.cpp) · [Validation](#validation)
 
-The v9 SIF packages the existing v8 OpenDDE v2 engines alongside the original cf-af3 binaries. It chooses the engine **before** inference. Model weights, CCD, prepared alignments and a compatible NVIDIA driver are external. The native build in the repository root is independent of this optional packaging recipe.
+The default image is `cf-cuda-od2-fast-x64-cu12.sif`. The internal version is `9.0` and the paired measurements use the label `v9`. This rename leaves the tested SIF unchanged.
+
+The image packages the existing v8 OpenDDE v2 engines alongside the original cf-af3 binaries. It chooses the engine **before** inference. Model weights, CCD, prepared alignments and a compatible NVIDIA driver are external. The native build in the repository root is independent of this optional packaging recipe.
 
 | Request | Visible GPUs | Engine |
 |---|---|---|
@@ -17,7 +19,7 @@ Use `--original --model=opendde_v2` to run the original OpenDDE v2 engine even o
 
 ## Using an existing release
 
-Set `REL` to the unpacked v9 release directory. Use an allocated GPU and retain the scheduler's `CUDA_VISIBLE_DEVICES`. For a workstation with one chosen card, set it to that device index. Use the environment prefix matching your runtime.
+Set `REL` to the directory containing the SIF and its matching `run5x5.py`. Use an allocated GPU and retain the scheduler's `CUDA_VISIBLE_DEVICES`. For a workstation with one chosen card, set it to that device index. Use the environment prefix matching your runtime.
 
 ```bash
 cd "$REL"
@@ -29,9 +31,9 @@ else
   RT=apptainer
   export APPTAINERENV_CUDA_VISIBLE_DEVICES="$CUDA_VISIBLE_DEVICES"
 fi
-"$RT" run --nv --cleanenv cf-cuda-v9.sif --model=opendde_v2 --show-target
-"$RT" run --nv --cleanenv cf-cuda-v9.sif --model=mol1 --show-target
-"$RT" run cf-cuda-v9.sif --info
+"$RT" run --nv --cleanenv cf-cuda-od2-fast-x64-cu12.sif --model=opendde_v2 --show-target
+"$RT" run --nv --cleanenv cf-cuda-od2-fast-x64-cu12.sif --model=mol1 --show-target
+"$RT" run cf-cuda-od2-fast-x64-cu12.sif --info
 ```
 
 Look at `route` in the JSON response. An A100 and a 3090 both report `target=sm80`. Only the A100 can select the optimized INT8 path.
@@ -46,7 +48,7 @@ python3 "$REL/run5x5.py" "$INPUT_JSON" "$WORK" \
 
 For Mol-1 or Protenix v2, use `--model mol1` or `--model protenix2` and a fresh directory. For the original 20-pass, 200-step OpenDDE v2 benchmark, append `--original --recycles 19 --steps 200 --max-msa 1280`. The runner records `engine`, actual passes and steps, elapsed inference time and the top-ranked file in `result.json`. It sends token counts outside 2–1,024 to the original engine and can split long jobs by seed. Upstream limits still apply. `--prepare-only` skips GPU discovery and leaves the route unspecified.
 
-Use `"$RT" run --nv --cleanenv --bind ... "$REL/cf-cuda-v9.sif" --model=NAME ...` for custom seeds or other [native options](../../af3/README.md). Native arguments use the equals sign. Mount input, output, CUDA cache, weights and CCD paths into the container.
+Use `"$RT" run --nv --cleanenv --bind ... "$REL/cf-cuda-od2-fast-x64-cu12.sif" --model=NAME ...` for custom seeds or other [native options](../../af3/README.md). Native arguments use the equals sign. Mount input, output, CUDA cache, weights and CCD paths into the container.
 
 ## Repack from two pinned images
 

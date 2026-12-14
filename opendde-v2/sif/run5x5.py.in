@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run cf-cuda v9 on a single visible GPU, five seeds x five samples, with route checks."""
+"""Run cf-cuda-od2-fast-x64-cu12 on a single visible GPU, five seeds x five samples, with route checks."""
 import argparse
 import csv
 import hashlib
@@ -178,7 +178,7 @@ def main():
     ap.add_argument('--original',action='store_true',help='Force the original cf-af3 engine')
     ap.add_argument('--weights',required=True,type=Path)
     ap.add_argument('--ccd',required=True,type=Path)
-    ap.add_argument('--sif',type=Path,default=HERE/'cf-cuda-v9.sif')
+    ap.add_argument('--sif',type=Path,default=HERE/'cf-cuda-od2-fast-x64-cu12.sif')
     ap.add_argument('--tokens',required=True,type=int,help='Unexpanded token count')
     ap.add_argument('--prepare-only',action='store_true')
     ap.add_argument('--recycles',type=int)

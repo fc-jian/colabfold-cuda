@@ -38,6 +38,7 @@ class Image(unittest.TestCase):
                 body = json.loads((work / "input" / f"{seed}.json").read_text())
                 self.assertEqual(body["modelSeeds"], [seed])
             cmd = receipt["command"]
+            self.assertIn(str(HERE / "cf-cuda-od2-fast-x64-cu12.sif"), cmd)
             self.assertIn("--samples=5", cmd)
             return cmd
 

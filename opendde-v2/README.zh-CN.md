@@ -4,7 +4,7 @@
 
 本分支从 [sokrypton/colabfold-cuda 的 b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9) 派生，提供定稿 v8 的 H100 和 A100 内核、精度策略、自适应停步和显存调度。优化代码位于 `opendde-v2/`，原来的 `./build.sh` 和 `./cf-af3` 保留上游行为。这里提供原生源码构建，模型权重、CCD、评测输入和 SIF 均未随仓库上传。
 
-**RTX 3090 可用 [v9 镜像](sif/)。** v9 只在单张可见 A100 或 H100 上为 OpenDDE v2 选择 v8，其余设备或模型按原始 cf-af3 的能力运行。在 RTX 3090 24 GB、A100 80 GB 和 H100 80 GB 上实测 OpenDDE v2、Mol-1 和 Protenix v2，[18 组共 1,440 份输出](sif/README.md#paired-image-results)均与各自对照逐字节一致。镜像可用 `--original --model=opendde_v2` 强制原版，用 `--show-target` 查看 `route`。原生优化构建和[原 v8 镜像](BENCHMARKS.md#hardware-checks)仍限 A100 和 H100。封装 v9 需提供两个原始镜像。
+**默认镜像 [`cf-cuda-od2-fast-x64-cu12`](sif/) 支持 RTX 3090。** 镜像只在单张可见 A100 或 H100 上为 OpenDDE v2 选择 v8，其余设备或模型按原始 cf-af3 的能力运行。在 RTX 3090 24 GB、A100 80 GB 和 H100 80 GB 上实测 OpenDDE v2、Mol-1 和 Protenix v2，[18 组共 1,440 份输出](sif/README.md#paired-image-results)均与各自对照逐字节一致。镜像可用 `--original --model=opendde_v2` 强制原版，用 `--show-target` 查看 `route`。原生优化构建和[原 v8 镜像](BENCHMARKS.md#hardware-checks)仍限 A100 和 H100。重新封装需提供两个原始镜像。
 
 ## 速度和精度
 

@@ -6,7 +6,7 @@ This branch adds a single-GPU OpenDDE v2 inference engine for **NVIDIA H100 and 
 
 The starting point is [sokrypton/colabfold-cuda at b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9), the revision used for the v8 experiments. This is an independent fork.
 
-**RTX 3090 and other models.** The [optional v9 SIF](opendde-v2/sif/) automatically uses original cf-af3 on a 3090 or when a different model is requested. Across RTX 3090, A100 and H100, [18 paired checks](opendde-v2/sif/README.md#paired-image-results) matched all 1,440 files against the selected source image for OpenDDE v2, Mol-1 and Protenix v2. Use `--original --model=opendde_v2` to force the original path. The [native optimized build and v8 SIF](opendde-v2/BENCHMARKS.md#hardware-checks) still require a single H100 or A100. Repacking v9 requires both prior images.
+**RTX 3090 and other models.** The default SIF [`cf-cuda-od2-fast-x64-cu12`](opendde-v2/sif/) automatically uses original cf-af3 on a 3090 or when a different model is requested. Across RTX 3090, A100 and H100, [18 paired checks](opendde-v2/sif/README.md#paired-image-results) matched all 1,440 files against the selected source image for OpenDDE v2, Mol-1 and Protenix v2. Use `--original --model=opendde_v2` to force the original path. The [native optimized build and v8 SIF](opendde-v2/BENCHMARKS.md#hardware-checks) still require a single H100 or A100. Repacking the image requires both prior images.
 
 ## Results against original cf-cuda
 
