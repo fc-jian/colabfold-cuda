@@ -1,0 +1,7 @@
+* text eol=lf
+# Context-only patch lines contain one space.
+*.patch whitespace=-blank-at-eol
+# Keep the trailing newlines of the archived SHA-256 inputs.
+sm90a/src/cf3_fp8.cuh whitespace=-blank-at-eof
+sm90a/src/cf3_launch.cuh whitespace=-blank-at-eof
+sm90a/src/cf4_policy.cuh whitespace=-blank-at-eof

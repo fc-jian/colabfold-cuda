@@ -1,0 +1,62 @@
+--- a/sampler.cuh
++++ b/sampler.cuh
+@@ -446,6 +446,30 @@
+     if (tail == 2) levels[points - 1] = 0;
+     steps = (int)levels.size() - 1;
+   }
++  if(cf2::sourceSteps) {
++    const int base=cf2::sourceSteps;
++    if(!opt.churn || !opt.geometric || !opt.exponential || opt.splitAt || base<steps ||
++       steps<3 || (tail!=0 && tail!=2) || !(gammaMin>0 && gamma0>0)) {
++      fprintf(stderr,"--sde-base requires the native geometric churn schedule and steps <= base\n"); lfExit(2);
++    }
++    std::vector<double> src(base+1);
++    for(int k=0;k<=base;++k)
++      src[k]=16*std::exp(std::log(sigmaMax)+double(k)/base*(std::log(sigmaMin)-std::log(sigmaMax)));
++    if(tail==2)src.back()=0;
++    int prefix=0;
++    while(prefix<base && src[prefix+1]>gammaMin)++prefix;
++    if(steps<=prefix+1 || prefix>=base) {
++      fprintf(stderr,"--sde-base=%d needs at least %d steps for gammaMin=%.8g\n",base,prefix+2,gammaMin); lfExit(2);
++    }
++    for(int k=0;k<=prefix;++k)levels[k]=src[k];
++    for(int k=prefix+1;k<=steps;++k){
++      int from=prefix+int((1LL*(k-prefix)*(base-prefix)+(steps-prefix)/2)/(steps-prefix));
++      levels[k]=src[from];
++      if(!(levels[k]<levels[k-1] && levels[k]<=gammaMin))lfExit(2);
++    }
++    printf("CF2 sde base=%d nfe=%d stochastic=%d tail=%d threshold=%.8g final=%.8g\n",
++           base,steps,prefix,steps-prefix,gammaMin,levels.back());
++  }
+   if (!opt.churn) gamma0 = 0;
+   std::vector<float> rot((size_t)steps * ns * 12), tHats(steps);
+   for (int k = 0; k < ns; ++k) {
+--- a/structural.cuh
++++ b/structural.cuh
+@@ -185,11 +185,23 @@
+   // the sorted pairs whole, or - where two f32 [pairs, C] work buffers do not fit beside the pair they build (12.2 GB
+   // each at 1450 residues) - in chunks of the sorted order, each role's GEMM over its part of the chunk (a GEMM of
+   // other rows may round differently, so only there)
+-  const size_t per = lever("struct.whole", 2 * pairs * C * 4) ? pairs : std::max<size_t>(1, CHUNK / C);
++  size_t per=pairs;
++  if(cf15::level>0){
++    per=1;
++    for(size_t k=1;k<start.size();++k)per=std::max(per,size_t(start[k]-start[k-1]));
++  }
++  bool whole16=lever("struct.whole",2*per*C*4);
++  const bool byRole=whole16 && cf15::level>0;
++  if(!whole16)per=std::max<size_t>(1, CHUNK/C);
++  if(cf15::level>0)printf("CF16 expander whole=%d role=%d rows=%zu pairs=%zu bytes=%zu\n",
++      int(whole16),int(byRole),per,size_t(pairs),2*per*C*sizeof(float));
+   float* gathered = scratch<float>("st.gathered", per * C);
+   float* projected = scratch<float>("st.projected", per * C);
+-  for (size_t a = 0; a < pairs; a += per) {
+-    size_t cnt = std::min(per, pairs - a);
++  const size_t blocks16=byRole ? start.size()-1 : (pairs+per-1)/per;
++  for(size_t k16=0;k16<blocks16;++k16){
++    size_t a=byRole ? start[k16] : k16*per;
++    size_t cnt=byRole ? start[k16+1]-a : std::min(per,pairs-a);
++    if(!cnt)continue;
+     gatherPairSortedK<<<blocks((C & 3) == 0 ? (cnt * (C >> 2)) : (cnt * C)), 256, 0, STREAM>>>(trunkPair, dOrder + a, parent, gathered, n, nRes, C, cnt);
+     for (int k = 0; k < DDE_ROLES * DDE_ROLES; ++k) {
+       size_t lo = std::max<size_t>(start[k], a), hi = std::min<size_t>(start[k + 1], a + cnt);

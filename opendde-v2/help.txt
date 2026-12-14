@@ -1,0 +1,44 @@
+OpenDDE v2 · opendde-v2 v8 · Linux x86-64 · A100 / H100
+Usage
+  opendde-v2 --model=opendde_v2 --job=<job.json> --out=<fold.cif> [options]
+  opendde-v2 --sequence=<A>[:<B>...] --out=<fold.pdb> [options]
+  opendde-v2 --batch=<list> [options]
+
+Inputs
+  --job=<file>              AF3 JSON with inline MSA and template contents
+  --sequence=<chains>       native sequence input, colon-separated
+  --kinds=<list>  --ligands=<list>  --smiles=<list>  --modify=<list>
+  --a3m=<list>  --paired-a3m=<list>  --max-msa=N (1280)
+  --template=<spec>  --no-span-chains
+  --weights-dir=<dir>       prepared af3am-opendde_v2 model, read-only
+  --ccd=<file>  --ccd-dir=<dir>
+  Use prepared offline inputs. Use the upstream tools to prepare weights and CCD.
+
+Folding and output
+  --out=<path>              native output prefix and extension (fold.pdb)
+  --seed=N | --seeds=N,M    otherwise modelSeeds from the job, else 42
+  --samples=N               samples per seed (5)
+  --recycles=N              N+1 fixed passes. Alone, retain the optimized 144-step schedule
+  --steps=M                 M steps. Alone, use 9 recycles (10 fixed passes)
+  Both given                N+1 fixed passes and M steps
+  Neither given             8-20 passes, 0.35 Angstrom, 144 steps on a 200-step grid
+  --defaults | --af3-defaults   use the native model or AF3 budgets where unspecified
+  --recycle-tolerance=<A>   explicit native convergence rule in place of the default rule
+  --msa-draw=slot|pass  --update=exponential|euler  --schedule=geometric|karras
+  --no-churn  --frames=<dir>  --save-embeddings  --save-distogram
+  --motif=<file>  --motif-until=<A>
+  Supported short schedules use the 200-step grid for 128 or 144 steps.
+  Other counts or custom schedules use the native sampler.
+
+Multiple inputs and devices
+  --batch=<file>            one output path followed by input flags per line
+  --serve=<dir>             resident worker, one visible GPU
+  --server=<dir>            submit a job to the resident worker
+  --gpus=1  --memory=<GB>   one GPU, optional memory budget
+  --mem  --stages  --profile
+  --info  --show-target  -h  --help
+
+The only model is opendde_v2. The model argument is optional.
+Projection kernels, triangle fusion and automatic sample batching stay on.
+H100 uses FP8 in 36 blocks. A100 uses INT8 in 47 blocks.
+No precision or optimization presets are exposed.
