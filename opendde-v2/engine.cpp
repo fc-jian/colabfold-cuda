@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include "common/plan.h"
+#include "cycles.h"
 using namespace std;
 
 static int fail(const string& s) {
@@ -31,11 +32,14 @@ static void force_env(const char* k,const char* v) {
 #endif
 extern "C" int __real_main(int,char**);
 extern "C" int __wrap_main(int argc,char** argv) {
-    bool client=false, server=false, defaults=false, af3=false, custom=false;
+    try {
+    CyclePlan policy(argc,argv);
+    if (policy.original || policy.query) return fail("Use the image dispatcher for route selection");
+    bool client=policy.client, server=policy.worker;
+    if (client && (policy.hasLo || policy.hasHi || policy.hasSteps))
+        return fail("Set cycle and step options on the resident worker");
     map<string,string> values;
-    vector<string> args;
-    for(int i=1;i<argc;i++){
-        string a=argv[i];
+    for(const auto& a:policy.args){
         auto pos=a.find('=');
         string k=a.substr(0,pos), v=pos==string::npos?"":a.substr(pos+1);
         if(k=="--model" && v!="opendde_v2") return fail("Only --model=opendde_v2 is available");
@@ -44,19 +48,12 @@ extern "C" int __wrap_main(int argc,char** argv) {
            k=="--original" || k=="--cf5" || k=="--no-fp8" || k=="--exact")
             return fail(k+" is unavailable in this OpenDDE v2 build");
         if(a.empty() || (a.rfind("--",0)!=0 && a!="-h")) return fail("Use native --flag=value arguments");
-        if(k=="--recycles" || k=="--steps" || k=="--samples" || k=="--max-msa" ||
-           k=="--recycle-tolerance" || k=="--model" || k=="--server" || k=="--serve"){
+        if(k=="--samples" || k=="--max-msa" ||
+           k=="--model" || k=="--server" || k=="--serve"){
             if(v.empty() || (values.count(k) && values[k]!=v)) return fail("Invalid or conflicting "+k);
         }
         values[k]=v;
-        client |= k=="--server"; server |= k=="--serve";
-        defaults |= a=="--defaults"; af3 |= a=="--af3-defaults";
-        custom |= a=="--no-churn" || k=="--schedule-split" || k=="--sigma-max" ||
-                  (k=="--update" && v!="exponential") || (k=="--schedule" && v!="geometric");
-        args.push_back(a);
     }
-    if(defaults && af3) return fail("Choose one of --defaults and --af3-defaults");
-    if(server && client) return fail("Choose one of --serve and --server");
     if(server && (values.count("--batch") || values.count("--job") || values.count("--sequence")))
         return fail("--serve takes no input");
     if(values.count("--gpus") && values["--gpus"]!="1" && values["--gpus"]!="all")
@@ -64,26 +61,19 @@ extern "C" int __wrap_main(int argc,char** argv) {
     if(values.count("--batch") && values.count("--out")) return fail("--batch names outputs on each line");
     if(!server && !values.count("--batch") && !values.count("--job") && !values.count("--sequence"))
         return fail("Provide --job, --sequence, --batch or --serve");
-    bool hasR=values.count("--recycles"), hasS=values.count("--steps");
-    bool adaptive=!hasR && !hasS && !defaults && !af3 && !values.count("--recycle-tolerance");
-    int rec=af3?10:(defaults || hasS?9:19), steps=af3 || defaults?200:144, samples=5;
-    if(hasR && !whole(values["--recycles"],0,rec)) return fail("--recycles needs a nonnegative integer");
-    if(hasS && !whole(values["--steps"],1,steps)) return fail("--steps needs a positive integer");
-    if(values.count("--samples") && !whole(values["--samples"],1,samples)) return fail("--samples needs a positive integer");
-    if(values.count("--recycle-tolerance")) {
-        const char* s=values["--recycle-tolerance"].c_str();
-        char* end=nullptr;
-        double x=strtod(s,&end);
-        if(*end || !isfinite(x) || x<0) return fail("Invalid --recycle-tolerance");
-    }
-    if(!values.count("--model")) args.push_back("--model=opendde_v2");
-    if(!server && !values.count("--max-msa")) args.push_back("--max-msa=1280");
-    int base=!custom && (steps==128 || steps==144) ? 200 : 0;
-    if(!client) {
-        if(!hasR) args.push_back("--recycles="+to_string(rec));
-        if(!hasS) args.push_back("--steps="+to_string(steps));
-        if(!values.count("--samples")) args.push_back("--samples=5");
-        if(adaptive) args.push_back("--adaptive-recycle");
+    int samples=5, msa=0;
+    if(values.count("--samples") && !whole(values["--samples"],1,samples)) return fail("Invalid sample count");
+    if(values.count("--max-msa") && !whole(values["--max-msa"],1,msa)) return fail("Invalid MSA depth");
+    const bool adaptive=policy.adaptive() && policy.hi>=3;
+    const int rec=policy.recycles(), steps=policy.steps, base=policy.compressed()?200:0;
+    auto &args=policy.args;
+    if(!client){
+        policy.nativeBudget();
+        if(adaptive) {
+            args.push_back("--adaptive-recycle");
+            args.push_back("--adaptive-min="+to_string(max(3,policy.lo)));
+            args.push_back("--adaptive-max="+to_string(policy.hi));
+        }
         if(base) args.push_back("--sde-base=200");
         args.push_back("--tri-fast");
     }
@@ -110,4 +100,5 @@ extern "C" int __wrap_main(int argc,char** argv) {
     for(auto& a:args) raw.push_back(a.data());
     raw.push_back(nullptr);
     return __real_main(int(raw.size())-1,raw.data());
+    } catch(const std::exception& e) { return fail(e.what()); }
 }

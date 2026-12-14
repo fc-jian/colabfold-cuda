@@ -64,7 +64,7 @@ def best(work):
 
 
 # The receipt validator is embedded so the runner can travel with the SIF.
-def check(log,tokens,seeds=5,recycles=None,steps=None,samples=5):
+def check(log,tokens,seeds=5,min_cycle=8,max_cycle=20,steps=144,samples=5):
     def require(ok,what):
         if not ok:raise ValueError(what)
     require(not re.search('CUDA error|out of memory|non-finite',log,re.I),'runtime error')
@@ -72,24 +72,24 @@ def check(log,tokens,seeds=5,recycles=None,steps=None,samples=5):
     routes=find(r'^CF13 arch=(sm80|sm90a) model=opendde_v2 precision=(\w+) sample_batch=auto adaptive=(\d) recycles=(\d+) steps=(\d+) base=(\d+)$')
     require(len(routes)==1,'missing or duplicate release header')
     arch,prec,adaptive,r,nfe,grid=routes[0]
-    tuned=recycles is None and steps is None
-    expected_r=(19 if tuned else 9) if recycles is None else recycles
-    target=144 if steps is None else steps
+    tuned=min_cycle<max_cycle and max_cycle>=3
+    expected_r=max_cycle-1
+    target=steps
     base=200 if target in (128,144) else 0
-    low=8 if tuned else expected_r+1
-    high=expected_r+1
+    low=max(3,min_cycle) if tuned else max_cycle
+    high=max_cycle
     tol=.35
     require((int(adaptive),int(r),int(nfe),int(grid))==(int(tuned),expected_r,target,base),'incorrect budget')
     require(prec==('int8' if arch=='sm80' else 'fp8'),'incorrect precision')
     require(find(r'^trunk: (\d+) tokens,')==[str(tokens)]*seeds,'tokens')
     options=find(r'^CF2 model=opendde_v2 adaptive=(\d) min=(\d+) max=(\d+) rms=([\d.]+) tri=(\d) base=(\d+)$')
-    require(options==[(str(int(tuned)),'8','20','0.35','1',str(base))],'effective options')
+    require(options==[(str(int(tuned)),str(low if tuned else 8),str(high if tuned else 20),'0.35','1',str(base))],'effective options')
     lines=find(r'^fold 1: trunk ([\d.]+) ms \((\d+) passes\), diffusion ([\d.]+) ms \((\d+) steps x (\d+)\), confidence ([\d.]+) ms, total ([\d.]+) ms$')
     require(len(lines)==seeds,'incomplete seeds')
     phases=[]
     for t,n,d,s,k,c,f in lines:
         require(low<=int(n)<=high and int(s)==target and int(k)==samples and all(math.isfinite(float(x)) and float(x)>0 for x in (t,d,c,f)),'budget')
-        phases.append(dict(passes=int(n),trunk_ms=float(t),diff_ms=float(d),conf_ms=float(c),fold_ms=float(f)))
+        phases.append(dict(passes=int(n),steps=int(s),trunk_ms=float(t),diff_ms=float(d),conf_ms=float(c),fold_ms=float(f)))
     schedules=find(r'CF2 sde base=(\d+) nfe=(\d+) stochastic=(\d+) tail=(\d+) ')
     splits=find(r'^CF5 samples='+str(samples)+r' batch=(\d+) chunks=(\d+) ')
     require(len(splits)==seeds and all(1<=int(b)<=samples and math.ceil(samples/int(b))==int(j) for b,j in splits),'sample batching')
@@ -151,23 +151,46 @@ def split_commands(work, cmd):
     return commands
 
 
-def check_original(log,tokens,seeds,recycles,steps):
-    if 'CF25 route=original' not in log or 'CF13 arch=' in log:
-        raise ValueError('Wrong engine for original cf-cuda')
+def check_native(log,tokens,seeds,lo,hi,steps,model,route):
+    if 'CF27 route='+route not in log or 'CF13 arch=' in log:
+        raise ValueError('Wrong native engine')
     if re.search('CUDA error|out of memory|non-finite',log,re.I):
-        raise ValueError('Original cf-cuda runtime error')
+        raise ValueError('Native runtime error')
     if re.findall(r'^trunk: (\d+) tokens,',log,re.M)!=[str(tokens)]*seeds:
         raise ValueError('Input token mismatch')
     rows=re.findall(r'^fold 1: trunk ([\d.]+) ms \((\d+) passes\), diffusion ([\d.]+) ms \((\d+) steps x (\d+)\), confidence ([\d.]+) ms, total ([\d.]+) ms',log,re.M)
-    if len(rows)!=seeds:raise ValueError('Missing original seed timings')
+    if len(rows)!=seeds:raise ValueError('Missing native seed timings')
     phases=[]
     for t,n,d,s,k,c,f in rows:
-        if int(k)!=5 or (recycles is not None and int(n)!=recycles+1) or (steps is not None and int(s)!=steps):
-            raise ValueError('Unexpected original budget')
+        if int(k)!=5 or not lo<=int(n)<=hi or int(s)!=steps:
+            raise ValueError('Unexpected native budget')
         if not all(math.isfinite(float(v)) and float(v)>0 for v in (t,n,d,s,c,f)):
             raise ValueError('Invalid phase timing')
         phases.append(dict(passes=int(n),trunk_ms=float(t),diff_ms=float(d),steps=int(s),conf_ms=float(c),fold_ms=float(f)))
-    return dict(precision='original',phases=phases,nfe=phases[0]['steps'])
+    if route=='portable':
+        base=200 if model in ('mol1','opendde_v2') and steps in (144,128) else 0
+        if f'CF27 model={model} min={lo} max={hi} steps={steps} base={base} ' not in log:
+            raise ValueError('Effective native policy mismatch')
+        schedules=re.findall(r'CF2 sde base=(\d+) nfe=(\d+) stochastic=(\d+) tail=(\d+) ',log)
+        if base and (len(schedules)<seeds or any(x!=('200',str(steps),'121',str(steps-121)) for x in schedules)):
+            raise ValueError('Missing compressed 200-step grid')
+        if not base and schedules:raise ValueError('Unexpected compressed grid')
+    return dict(precision='original' if route=='original' else 'native',phases=phases,nfe=steps,
+                kernels=sorted(set(re.findall(r'^MOL23 C=(\d+) op=(\d+) tr=(\d+)',log,re.M))))
+
+def budget(model,minimum,maximum,steps,original=False):
+    default={'opendde_v2':(8,20,144),'mol1':(20,20,144)}.get(model,(10,10,200))
+    lo=default[0] if minimum is None else minimum
+    hi=default[1] if maximum is None else maximum
+    if minimum is None:lo=min(lo,hi)
+    if maximum is None:hi=max(hi,lo)
+    if not 1<=lo<=hi<=1024:raise ValueError('Require 1 <= min-cycle <= max-cycle <= 1024')
+    if steps is not None and not 1<=steps<=65535:raise ValueError('Require 1 <= steps <= 65535')
+    if original:
+        if minimum is None and maximum is None:lo=hi=(3 if model=='chai1' else 4)
+        if lo!=hi:raise ValueError('--original requires equal cycle bounds')
+        return lo,hi,200 if steps is None else steps
+    return lo,hi,default[2] if steps is None else steps
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
@@ -181,8 +204,10 @@ def main():
     ap.add_argument('--sif',type=Path,default=HERE/'cf-cuda-od2-fast-x64-cu12.sif')
     ap.add_argument('--tokens',required=True,type=int,help='Unexpanded token count')
     ap.add_argument('--prepare-only',action='store_true')
-    ap.add_argument('--recycles',type=int)
-    ap.add_argument('--steps',type=int)
+    ap.add_argument('--min-cycle',type=int,help='Earliest trunk pass, counting the initial pass')
+    ap.add_argument('--max-cycle',type=int,help='Last trunk pass, inclusive. Use equal bounds for a fixed count.')
+    ap.add_argument('--steps',type=int,help='Diffusion steps, independent of cycle bounds')
+    ap.add_argument('--portable',action='store_true',help='Force the native-precision engine with cycle controls')
     ap.add_argument('--max-msa',type=int)
     opt=ap.parse_args()
     if opt.model is not None and opt.legacy_model is not None and opt.model!=opt.legacy_model:
@@ -190,8 +215,10 @@ def main():
     model=opt.model if opt.model is not None else opt.legacy_model or 'opendde_v2'
     if not re.fullmatch(r'[A-Za-z0-9_.-]+',model):ap.error('Invalid model name')
     if not 1<=opt.tokens<2147483647:ap.error('Expected a positive token count')
-    for name,value,lo in [('recycles',opt.recycles,0),('steps',opt.steps,1),('max-msa',opt.max_msa,1)]:
-        if value is not None and not lo<=value<2147483647:ap.error('Invalid --'+name)
+    if opt.portable and opt.original:ap.error('Choose one engine override')
+    if opt.max_msa is not None and not 1<=opt.max_msa<2147483647:ap.error('Invalid MSA depth')
+    try:lo,hi,steps=budget(model,opt.min_cycle,opt.max_cycle,opt.steps,opt.original)
+    except ValueError as e:ap.error(str(e))
     job,work,weights,ccd,sif=[p.resolve() for p in (opt.job,opt.work,opt.weights,opt.ccd,opt.sif)]
     if not job.is_file() or work.exists():ap.error('Provide an input file and a new work directory')
     if os.name=='posix' and any(':' in str(p) or ',' in str(p) for p in (weights,ccd,work)):
@@ -204,8 +231,11 @@ def main():
     env[prefix+'ENV_CUDA_CACHE_PATH']='/cache'
     base=[runtime,'run','--nv','--cleanenv','--containall','--no-mount','hostfs,bind-paths','--pwd','/opt']
     flags=['--model='+model]
-    # Outside the validated token range use the stock program with its own bounds.
-    if opt.original or not 2<=opt.tokens<=1024:flags.append('--original')
+    if opt.original:flags.append('--original')
+    elif opt.portable or not 2<=opt.tokens<=1024:flags.append('--portable')
+    if not opt.original or opt.min_cycle is not None or opt.max_cycle is not None:
+        flags+=['--min-cycle='+str(lo),'--max-cycle='+str(hi)]
+    if not opt.original or opt.steps is not None:flags.append('--steps='+str(steps))
     route=arch=free_gb=None
     isolated=False
     if not opt.prepare_only:
@@ -214,26 +244,31 @@ def main():
         if digest(sif)!='@IMAGE_SHA256@':ap.error('Image SHA-256 mismatch')
         info=json.loads(subprocess.check_output([*base,str(sif),*flags,'--show-target'],env=env,text=True))
         route,arch=info['route'],info['target']
-        if route not in ('original','optimized') or arch not in ('sm80','sm90a'):
+        if route not in ('original','optimized','portable') or arch not in ('sm80','sm90a'):
             ap.error('Unexpected image route')
-        if route=='optimized' and (model!='opendde_v2' or '--original' in flags):
+        if route=='optimized' and (model!='opendde_v2' or '--original' in flags or '--portable' in flags):
             ap.error('Dispatcher selected the wrong model')
+        if (route=='original')!=opt.original:ap.error('Requested original engine does not match query')
+        if not opt.original and (info['min_cycle'],info['max_cycle'],info['steps'])!=(lo,hi,steps):
+            ap.error('Image budget does not match launcher')
         mem=subprocess.check_output(['nvidia-smi','--id='+dev,'--query-gpu=memory.free',
                                      '--format=csv,noheader,nounits'],text=True)
         free_gb=int(mem.strip())*2**20//10**9
         isolated=isolate_seeds(opt.tokens,arch,free_gb)
+        if model=='mol1' and opt.tokens>=600:
+            isolated |= free_gb*10**9 < (15096+math.ceil(36000*(opt.tokens/825)**2))*2**20
     mount=','.join([f'{weights}:/models:ro',f'{ccd}:/data/components.cif:ro',
                     f'{work}/input:/input:ro',f'{work}/output:/output',f'{work}/cache:/cache'])
     cmd=[*base,'--bind',mount,str(sif),*flags,'--batch=/output/batch.txt','--samples=5',
          '--weights-dir=/models','--ccd=/data/components.cif']
-    for flag,value in [('recycles',opt.recycles),('steps',opt.steps),('max-msa',opt.max_msa)]:
+    for flag,value in [('max-msa',opt.max_msa)]:
         if value is not None:cmd.append('--'+flag+'='+str(value))
     make_inputs(job,work)
     env[prefix+'_CACHEDIR']=str(work/'cache'/'runtime')
     commands=split_commands(work,cmd) if isolated else [cmd]
     receipt=dict(model=model,engine=route,arch=arch,tokens=opt.tokens,seeds=list(SEEDS),commands=commands,
-                 recycles=opt.recycles,steps=opt.steps,max_msa=opt.max_msa,isolated=isolated,free_gb=free_gb,
-                 adaptive=route=='optimized' and opt.recycles is None and opt.steps is None,input_sha256=digest(job))
+                 min_cycle=lo,max_cycle=hi,steps=steps,max_msa=opt.max_msa,isolated=isolated,free_gb=free_gb,
+                 adaptive=lo<hi and hi>=3,input_sha256=digest(job))
     if not isolated:receipt['command']=cmd
     (work/'command.json').write_text(json.dumps(receipt,indent=2))
     for command in commands:print(shlex.join(command),flush=True)
@@ -247,12 +282,12 @@ def main():
             subprocess.run(command,stdout=f,stderr=subprocess.STDOUT,env=env,check=True)
             elapsed+=time.monotonic()-start
         log=target.read_text(errors='replace')
-        if 'CF25 route='+route not in log:raise ValueError('Runtime route changed')
+        if 'CF27 route='+route not in log:raise ValueError('Runtime route changed')
         if route=='optimized':
-            t=check(log,opt.tokens,seeds=1 if isolated else 5,recycles=opt.recycles,steps=opt.steps)
+            t=check(log,opt.tokens,seeds=1 if isolated else 5,min_cycle=lo,max_cycle=hi,steps=steps)
             if t['arch']!=arch:raise ValueError('Runtime architecture changed')
         else:
-            t=check_original(log,opt.tokens,1 if isolated else 5,opt.recycles,opt.steps)
+            t=check_native(log,opt.tokens,1 if isolated else 5,lo,hi,steps,model,route)
             t['arch']=arch
         traces.append(t)
     receipt['route']=dict(traces[0],phases=[p for t in traces for p in t['phases']])

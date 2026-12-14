@@ -15,7 +15,7 @@ RUNNER = HERE / "run5x5.py.in"
 class Image(unittest.TestCase):
     def test_dispatch(self):
         check = runpy.run_path(str(HERE / "test_dispatch.py"))["test"]
-        self.assertEqual(check(HERE / "dispatch.cpp"), 158)
+        self.assertEqual(check(HERE / "dispatch.cpp"), 297)
 
     def prepare(self, *args, tokens=236, rc=0):
         with tempfile.TemporaryDirectory() as tmp:
@@ -45,9 +45,9 @@ class Image(unittest.TestCase):
     def test_original_preserves_options(self):
         for model in ("mol1", "protenix2", "af3", "boltz2", "chai1", "intellifold2",
                       "rosettafold3", "opendde", "openbind0", "helico", "opendde_v2"):
-            cmd = self.prepare("--original", "--model", model, "--recycles", "19",
+            cmd = self.prepare("--original", "--model", model, "--min-cycle", "20", "--max-cycle", "20",
                                "--steps", "200", "--max-msa", "1024")
-            for arg in ("--original", f"--model={model}", "--recycles=19", "--steps=200",
+            for arg in ("--original", f"--model={model}", "--min-cycle=20", "--max-cycle=20", "--steps=200",
                         "--max-msa=1024"):
                 self.assertEqual(cmd.count(arg), 1)
             self.assertFalse(any(s.startswith(("--sde-base", "--adaptive")) for s in cmd))
@@ -55,21 +55,30 @@ class Image(unittest.TestCase):
     def test_defaults_and_token_limits(self):
         for n in (1, 2, 1024, 1025):
             cmd = self.prepare(tokens=n)
-            self.assertEqual("--original" in cmd, n in (1, 1025))
+            self.assertEqual("--portable" in cmd, n in (1, 1025))
             self.assertIn("--model=opendde_v2", cmd)
-            self.assertFalse(any(s.startswith(("--recycles", "--steps", "--max-msa")) for s in cmd))
+            self.assertTrue({"--min-cycle=8","--max-cycle=20","--steps=144"}.issubset(cmd))
+        for model,low,high,steps in [("opendde_v2",8,20,144), ("mol1",20,20,144), ("protenix2",10,10,200)]:
+            args=self.prepare("--model",model)
+            self.assertTrue({f"--min-cycle={low}",f"--max-cycle={high}",f"--steps={steps}"}.issubset(args))
+            self.assertFalse(any(x.startswith("--recycle") for x in args))
+            cmd=self.prepare("--model",model,"--min-cycle","2","--max-cycle","9")
+            self.assertTrue({"--min-cycle=2","--max-cycle=9"}.issubset(cmd))
+        self.prepare("--min-cycle","6","--max-cycle","4",rc=2)
+        self.prepare("--min-cycle","0",rc=2)
+        self.prepare("--recycles","19",rc=2)
         self.prepare(tokens=0, rc=2)
         self.prepare("--steps", "0", rc=2)
         self.prepare("--model", "a b", rc=2)
 
     def test_receipt_requires_expected_engine_and_budget(self):
-        check = runpy.run_path(str(RUNNER))["check_original"]
-        log = ("CF25 route=original\ntrunk: 236 tokens, 1280 MSA rows\n"
+        check = runpy.run_path(str(RUNNER))["check_native"]
+        log = ("CF27 route=original\ntrunk: 236 tokens, 1280 MSA rows\n"
                "fold 1: trunk 600 ms (20 passes), diffusion 20 ms (200 steps x 5), "
                "confidence 8 ms, total 630 ms\n")
-        self.assertEqual(check(log, 236, 1, 19, 200)["nfe"], 200)
+        self.assertEqual(check(log, 236, 1, 20, 20, 200, "opendde_v2", "original")["nfe"], 200)
         for wrong in (log.replace("original", "optimized"), log.replace("20 passes", "10 passes"),
                       log.replace("200 steps", "144 steps"), log.replace("x 5", "x 3"),
                       log.replace("236 tokens", "235 tokens"), log + "CUDA error\n", log + log):
             with self.assertRaises(ValueError):
-                check(wrong, 236, 1, 19, 200)
+                check(wrong, 236, 1, 20, 20, 200, "opendde_v2", "original")

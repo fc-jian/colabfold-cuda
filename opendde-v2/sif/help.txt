@@ -1,21 +1,22 @@
-cf-cuda v9 · OpenDDE v2 acceleration with automatic original cf-cuda fallback
+cf-cuda-od2-fast-x64-cu12 10.0
+Usage: run IMAGE.sif [--model=NAME] --job=job.json --out=fold.cif [options]
+Supply prepared weights with --weights-dir=DIR and --ccd=FILE.
 
-  cf-af3 --job=/input/job.json --out=/output/fold.cif --weights-dir=/models --ccd=/data/components.cif
-  cf-af3 --model=mol1 --job=/input/job.json --out=/output/mol1.cif --weights-dir=/models --ccd=/data/components.cif
-  cf-af3 --model=opendde_v2 --show-target
-  cf-af3 --model=opendde_v2 --original --help
+  --min-cycle=N   Earliest eligible trunk pass, including the first
+  --max-cycle=N   Last trunk pass, including the first
+  --steps=N       Diffusion steps, independent of the cycle bounds
+  --samples=N     Candidates per seed (OpenDDE v2 5, other models 1)
+  --seeds=...     Comma-separated seed values
+  --show-target   Inspect engine and budget on the visible GPU
+  --portable      Force native-precision projections with the new schedules
+  --original      Select the unmodified engine, preserving upstream defaults
+  --info          Print build provenance
 
-Automatic mode defaults to --model=opendde_v2. The optimized v8 path is used
-on one visible A100 (SM80) or H100 (SM90). Its default is 8–20 passes and
-144 diffusion steps. Explicit budgets keep their v8 meanings.
-
-Other models, other GPUs and multiple visible GPUs use the original cf-af3
-implementation with native arguments, defaults and hardware limits.
-Supply --original to force the original command and its default model.
-For explicit OpenDDE v2 with original code, add --model=opendde_v2.
-Use --show-target with --model or --original to see the selected route.
-Use --info for the build manifest. Use --model=mol1 --help for native options.
-Use --original on both ends of a stock resident-worker session.
-
-The dispatcher never changes seed or sample counts, and never retries a failed
-run with a different precision, schedule or model. Weights and CCD are external.
+OpenDDE v2 (default) uses 8 to 20 passes and 144 steps.
+Mol-1 (--model=mol1) uses 20 fixed passes and 144 steps.
+Both keep 121 stochastic updates on the 200-step grid and 23 tail updates.
+Other supported models use 10 fixed passes and 200 steps.
+Pass equal bounds to fix a count. A single bound clamps the omitted one if
+necessary. A variable range needs two changes before early exit is possible.
+The original engine accepts equal bounds and requires an explicit model for
+cycle overrides. Set budgets on the worker for resident execution.

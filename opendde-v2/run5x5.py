@@ -67,7 +67,7 @@ def best(work):
 
 
 # Reject incomplete runs, silent policy changes and unexpected sampling budgets.
-def check(log,tokens,seeds=5,recycles=None,steps=None,samples=5):
+def check(log,tokens,seeds=5,min_cycle=8,max_cycle=20,steps=144,samples=5):
     def require(ok,what):
         if not ok:raise ValueError(what)
     require(not re.search('CUDA error|out of memory|non-finite',log,re.I),'runtime error')
@@ -75,24 +75,24 @@ def check(log,tokens,seeds=5,recycles=None,steps=None,samples=5):
     routes=find(r'^CF13 arch=(sm80|sm90a) model=opendde_v2 precision=(\w+) sample_batch=auto adaptive=(\d) recycles=(\d+) steps=(\d+) base=(\d+)$')
     require(len(routes)==1,'missing or duplicate release header')
     arch,prec,adaptive,r,nfe,grid=routes[0]
-    tuned=recycles is None and steps is None
-    expected_r=(19 if tuned else 9) if recycles is None else recycles
-    target=144 if steps is None else steps
+    tuned=min_cycle<max_cycle and max_cycle>=3
+    expected_r=max_cycle-1
+    target=steps
     base=200 if target in (128,144) else 0
-    low=8 if tuned else expected_r+1
-    high=expected_r+1
+    low=max(3,min_cycle) if tuned else max_cycle
+    high=max_cycle
     tol=.35
     require((int(adaptive),int(r),int(nfe),int(grid))==(int(tuned),expected_r,target,base),'incorrect budget')
     require(prec==('int8' if arch=='sm80' else 'fp8'),'incorrect precision')
     require(find(r'^trunk: (\d+) tokens,')==[str(tokens)]*seeds,'tokens')
     options=find(r'^CF2 model=opendde_v2 adaptive=(\d) min=(\d+) max=(\d+) rms=([\d.]+) tri=(\d) base=(\d+)$')
-    require(options==[(str(int(tuned)),'8','20','0.35','1',str(base))],'effective options')
+    require(options==[(str(int(tuned)),str(low if tuned else 8),str(high if tuned else 20),'0.35','1',str(base))],'effective options')
     lines=find(r'^fold 1: trunk ([\d.]+) ms \((\d+) passes\), diffusion ([\d.]+) ms \((\d+) steps x (\d+)\), confidence ([\d.]+) ms, total ([\d.]+) ms$')
     require(len(lines)==seeds,'incomplete seeds')
     phases=[]
     for t,n,d,s,k,c,f in lines:
         require(low<=int(n)<=high and int(s)==target and int(k)==samples and all(math.isfinite(float(x)) and float(x)>0 for x in (t,d,c,f)),'budget')
-        phases.append(dict(passes=int(n),trunk_ms=float(t),diff_ms=float(d),conf_ms=float(c),fold_ms=float(f)))
+        phases.append(dict(passes=int(n),steps=int(s),trunk_ms=float(t),diff_ms=float(d),conf_ms=float(c),fold_ms=float(f)))
     schedules=find(r'CF2 sde base=(\d+) nfe=(\d+) stochastic=(\d+) tail=(\d+) ')
     splits=find(r'^CF5 samples='+str(samples)+r' batch=(\d+) chunks=(\d+) ')
     require(len(splits)==seeds and all(1<=int(b)<=samples and math.ceil(samples/int(b))==int(j) for b,j in splits),'sample batching')
@@ -155,6 +155,20 @@ def split_commands(work, cmd):
     return commands
 
 
+def budget(model,minimum,maximum,steps,original=False):
+    default={'opendde_v2':(8,20,144),'mol1':(20,20,144)}.get(model,(10,10,200))
+    lo=default[0] if minimum is None else minimum
+    hi=default[1] if maximum is None else maximum
+    if minimum is None:lo=min(lo,hi)
+    if maximum is None:hi=max(hi,lo)
+    if not 1<=lo<=hi<=1024:raise ValueError('Require 1 <= min-cycle <= max-cycle <= 1024')
+    if steps is not None and not 1<=steps<=65535:raise ValueError('Require 1 <= steps <= 65535')
+    if original:
+        if minimum is None and maximum is None:lo=hi=(3 if model=='chai1' else 4)
+        if lo!=hi:raise ValueError('--original requires equal cycle bounds')
+        return lo,hi,200 if steps is None else steps
+    return lo,hi,default[2] if steps is None else steps
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('job', type=Path, help='Prepared inline AF3 JSON')
@@ -164,13 +178,12 @@ def main():
     ap.add_argument('--binary', type=Path, default=HERE / 'build/opendde-v2', help='Path to the built dispatcher')
     ap.add_argument('--tokens', type=int, required=True, help='Actual unexpanded token count')
     ap.add_argument('--prepare-only', action='store_true', help='Create input files and print the native batch command')
-    ap.add_argument('--recycles', type=int, help='N+1 fixed trunk passes. By itself this keeps 144 diffusion steps.')
-    ap.add_argument('--steps', type=int, help='Diffusion steps. By itself this fixes the trunk at 10 passes.')
+    ap.add_argument('--min-cycle',type=int,help='Earliest trunk pass, counting the initial pass')
+    ap.add_argument('--max-cycle',type=int,help='Last trunk pass, inclusive. Use equal bounds for a fixed count.')
+    ap.add_argument('--steps',type=int,help='Diffusion steps, independent of cycle bounds')
     opt=ap.parse_args()
-    if opt.recycles is not None and not 0 <= opt.recycles < 2147483647:
-        ap.error('--recycles requires a nonnegative integer in the native range')
-    if opt.steps is not None and not 1 <= opt.steps < 2147483647:
-        ap.error('--steps requires a positive integer in the native range')
+    try:lo,hi,steps=budget('opendde_v2',opt.min_cycle,opt.max_cycle,opt.steps)
+    except ValueError as e:ap.error(str(e))
     if not 2 <= opt.tokens <= 1024:
         ap.error('Expected 2 to 1024 tokens.')
     job, work, weights, ccd, binary = (p.resolve() for p in
@@ -198,13 +211,10 @@ def main():
         isolated = isolate_seeds(opt.tokens, arch, free_gb)
     cmd = [str(binary), '--batch=' + str(work / 'output/batch.txt'),
            '--weights-dir=' + str(weights), '--ccd=' + str(ccd)]
-    if opt.recycles is not None:
-        cmd.append('--recycles='+str(opt.recycles))
-    if opt.steps is not None:
-        cmd.append('--steps='+str(opt.steps))
+    cmd+=['--min-cycle='+str(lo),'--max-cycle='+str(hi),'--steps='+str(steps)]
     make_inputs(job, work)
-    receipt = dict(model='opendde_v2', tokens=opt.tokens, recycles=opt.recycles, steps=opt.steps,
-                   adaptive=opt.recycles is None and opt.steps is None,
+    receipt = dict(model='opendde_v2', tokens=opt.tokens, min_cycle=lo, max_cycle=hi, steps=steps,
+                   adaptive=lo<hi and hi>=3,
                    command=cmd, input_sha256=digest(job), seeds=list(SEEDS))
     commands=split_commands(work,cmd) if isolated else [cmd]
     if isolated:receipt.pop('command')
@@ -223,7 +233,7 @@ def main():
             subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,env=env,check=True)
             elapsed+=time.monotonic()-start
         route=check(target.read_text(errors='replace'),opt.tokens,seeds=1 if isolated else 5,
-                    recycles=opt.recycles,steps=opt.steps)
+                    min_cycle=lo,max_cycle=hi,steps=steps)
         if route['arch']!=arch:raise ValueError('Unexpected GPU dispatch')
         traces.append(route)
     receipt['e2e_seconds']=elapsed

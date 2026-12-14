@@ -1,5 +1,6 @@
-// Route once before inference. Leave parsing, numerical policy and all outputs to
-// the two unmodified releases. In particular, never retry a partially written run.
+#include "../cycles.h"
+#include "../common/plan.h"
+#include <cstdlib>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -55,70 +56,66 @@ static int show(const char *path) {
 }
 
 int main(int argc, char **argv) {
-    bool original = false, help = false, query = false, multi = false;
-    bool client = false, worker = false, explicit_model = false;
-    std::string model = "opendde_v2";
-    std::vector<std::string> args;
-    if (argc == 2 && std::string(argv[1]) == "--info")
-        return show("/opt/build-manifest.json");
-    for (int i = 1; i < argc; ++i) {
-        std::string arg(argv[i]);
-        if (arg == "--original") { original = true; continue; }
-        if (arg == "--show-target") { query = true; continue; }
-        if (arg == "--model" || arg == "--model=") return error("Use --model=NAME");
-        if (arg.rfind("--model=", 0) == 0) {
-            auto value = arg.substr(8);
-            if (explicit_model && value != model) return error("Conflicting --model values");
-            model = value;
-            explicit_model = true;
+    try {
+        if (argc == 2 && std::string(argv[1]) == "--info") return show("/opt/build-manifest.json");
+        CyclePlan plan(argc,argv);
+        if (plan.help || argc==1) return show("/.singularity.d/runscript.help");
+        bool portable=false;
+        std::vector<std::string> args;
+        for (auto& a:plan.args) {
+            if (a=="--portable") { portable=true; continue; }
+            if (plan.query && a.rfind("--model=",0)!=0 && a.rfind("--gpus=",0)!=0)
+                return error("Use --show-target with model, device and budget options only");
+            args.push_back(a);
         }
-        if (arg.rfind("--gpus=", 0) == 0 && arg != "--gpus=all" && arg != "--gpus=1")
-            multi = true;
-        client |= arg.rfind("--server=", 0) == 0;
-        worker |= arg.rfind("--serve=", 0) == 0;
-        help |= arg == "--help" || arg == "-h";
-        args.push_back(arg);
-    }
-    if (client && worker) return error("Choose --server or --serve");
-    bool candidate = !original && model == "opendde_v2" && !multi;
-    if (!query && candidate && (args.empty() || help)) return show("/.singularity.d/runscript.help");
-    if (query) {
-        for (const auto &s : args)
-            if (s.rfind("--model=", 0) != 0 && s.rfind("--gpus=", 0) != 0)
-                return error("--show-target accepts only --model, --gpus and --original");
-    }
-    // A non-OpenDDE model goes straight to the original launch script, including
-    // its own argument defaults, device discovery, help and failure behavior.
-    Device dev;
-    if (query || (candidate && !client)) dev = device();
-    const bool fast = candidate && (client || dev.optimized());
-    if (query) {
-        if (!dev.count) return error("No visible CUDA device");
-        if (!dev.target()) return error("Device outside the original image's SM8x/SM90 coverage");
-        std::printf("{\"target\":\"%s\",\"route\":\"%s\",\"visible_device\":0,"
-                    "\"compute_capability\":\"%d.%d\",\"cuda_runtime\":%d,\"cuda_driver\":%d}\n",
-                    dev.target(), fast ? "optimized" : "original", dev.major, dev.minor, dev.runtime, dev.driver);
-        return 0;
-    }
-    // The image defaults to OpenDDE v2 even when the GPU changes. --original
-    // without an explicit model keeps the upstream command's own default.
-    if (!fast && !explicit_model && !original) args.emplace_back("--model=opendde_v2");
-    std::string exe = fast ? "/opt/cf-af3.v8" : "/opt/cf-af3.stock";
-    // For a hardware fallback the device query has already been done. Execute
-    // the very same stock binary the original shell dispatcher would select.
-    if (!fast && dev.target() && !help)
-        exe = std::string("/opt/bin/") + dev.target() + "/cf-af3";
-    std::cerr << "CF25 route=" << (fast ? "optimized" : "original") << '\n';
+        if(portable && plan.original) return error("Choose either --portable or --original");
+        if(plan.client && (plan.hasLo || plan.hasHi || plan.hasSteps))
+            return error("Set cycle and step options on the resident worker");
+        Device dev;
+        if(!plan.client) dev=device();
+        if(!plan.client && (!dev.count || !dev.target()))
+            return error("Expected a visible CUDA SM8x or SM90 GPU");
+        const std::string arch=plan.client?"sm80":dev.target();
+        const bool tuned=!plan.original && !portable && plan.model=="opendde_v2" &&
+                         dev.optimized() && !plan.multi;
+        const std::string route=plan.original?"original":tuned?"optimized":"portable";
+        if (plan.query) {
+            std::cout << "{\"target\":\"" << arch << "\",\"route\":\"" << route
+                      << "\",\"visible_device\":0,\"compute_capability\":\"" << dev.major << "." << dev.minor
+                      << "\",\"cuda_runtime\":" << dev.runtime << ",\"cuda_driver\":" << dev.driver;
+            if (!plan.original)
+                std::cout << ",\"min_cycle\":" << plan.lo << ",\"max_cycle\":" << plan.hi
+                          << ",\"steps\":" << plan.steps << ",\"base\":" << (plan.compressed()?200:0);
+            std::cout << "}\n";
+            return 0;
+        }
+        if (plan.original) {
+            plan.nativeBudget();
+            args=plan.args;
+        } else if(!plan.client) {
+            args.push_back("--min-cycle="+std::to_string(plan.lo));
+            args.push_back("--max-cycle="+std::to_string(plan.hi));
+            args.push_back("--steps="+std::to_string(plan.steps));
+        }
+        if (tuned) {
+            // These selectors are read by CUDA translation units before main.
+            if (arch=="sm90a") {
+                if(setenv("CF15","auto",1)||setenv("CF17","9200001",1))return 125;
+            } else if(setenv("CF18","auto",1)||setenv("CF19_MASK",OPEN_MASK,1))return 125;
+        }
+        std::string exe="/opt/bin/"+arch+"/"+(tuned?"opendde-v2":plan.original?"cf-af3":"portable");
+        std::cerr << "CF27 route=" << route << '\n';
 #ifdef ROUTE_TEST
-    std::cout << exe << '\n';
-    for (const auto &s : args) std::cout << s << '\n';
-    return 0;
+        std::cout << exe << '\n';
+        for(const auto& s:args) std::cout << s << '\n';
+        return 0;
 #else
-    std::vector<char *> raw{exe.data()};
-    for (auto &s : args) raw.push_back(s.data());
-    raw.push_back(nullptr);
-    execv(exe.c_str(), raw.data());
-    std::perror("cf-cuda launcher");
+        std::vector<char*> raw{exe.data()};
+        for(auto& a:args)raw.push_back(a.data());
+        raw.push_back(nullptr);
+        execv(exe.c_str(),raw.data());
+        std::perror("cf-cuda launcher");
+        return 125;
 #endif
-    return 125;
+    } catch(const std::exception& e) { return error(e.what()); }
 }

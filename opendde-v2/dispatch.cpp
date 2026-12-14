@@ -31,7 +31,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--info") {
-        std::cout << "OpenDDE v2 (v8 policy), installed engines:";
+        std::cout << "OpenDDE v2 (inclusive cycles), installed engines:";
         for (auto engine : {"sm80", "sm90a"})
             if (access((dir / engine).c_str(), X_OK) == 0) std::cout << ' ' << engine;
         std::cout << '\n';

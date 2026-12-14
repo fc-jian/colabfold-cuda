@@ -1,4 +1,4 @@
-OpenDDE v2 · opendde-v2 v8 · Linux x86-64 · A100 / H100
+OpenDDE v2 · opendde-v2 · Linux x86-64 · A100 / H100
 Usage
   opendde-v2 --model=opendde_v2 --job=<job.json> --out=<fold.cif> [options]
   opendde-v2 --sequence=<A>[:<B>...] --out=<fold.pdb> [options]
@@ -18,12 +18,11 @@ Folding and output
   --out=<path>              native output prefix and extension (fold.pdb)
   --seed=N | --seeds=N,M    otherwise modelSeeds from the job, else 42
   --samples=N               samples per seed (5)
-  --recycles=N              N+1 fixed passes. Alone, retain the optimized 144-step schedule
-  --steps=M                 M steps. Alone, use 9 recycles (10 fixed passes)
-  Both given                N+1 fixed passes and M steps
-  Neither given             8-20 passes, 0.35 Angstrom, 144 steps on a 200-step grid
-  --defaults | --af3-defaults   use the native model or AF3 budgets where unspecified
-  --recycle-tolerance=<A>   explicit native convergence rule in place of the default rule
+  --min-cycle=N             first eligible stopping pass (8), counting the first pass
+  --max-cycle=N             final permitted pass (20), counting the first pass
+  --steps=M                 diffusion steps (144), independent of the cycle bounds
+  Equal bounds fix the count. A single bound clamps the omitted bound if needed.
+  Variable bounds require two successive RMS changes below 0.35 Angstrom.
   --msa-draw=slot|pass  --update=exponential|euler  --schedule=geometric|karras
   --no-churn  --frames=<dir>  --save-embeddings  --save-distogram
   --motif=<file>  --motif-until=<A>
@@ -33,7 +32,7 @@ Folding and output
 Multiple inputs and devices
   --batch=<file>            one output path followed by input flags per line
   --serve=<dir>             resident worker, one visible GPU
-  --server=<dir>            submit a job to the resident worker
+  --server=<dir>            submit input only. Set cycle and step options on the worker.
   --gpus=1  --memory=<GB>   one GPU, optional memory budget
   --mem  --stages  --profile
   --info  --show-target  -h  --help

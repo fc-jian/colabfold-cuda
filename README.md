@@ -2,13 +2,34 @@
 
 [中文说明](opendde-v2/README.zh-CN.md) · [Benchmark details](opendde-v2/BENCHMARKS.md) · [Upstream README](README.upstream.md)
 
-This branch adds a single-GPU OpenDDE v2 inference engine for **NVIDIA H100 and A100** on Linux x86-64. It brings the v8 CUDA kernels, mixed-precision profiles, adaptive stopping and memory-aware 5 × 5 runner into a native build. All changes to the engine live under [opendde-v2/](opendde-v2/). The original `./build.sh` and `./cf-af3` paths still build and run upstream code.
+This fork adds device-specific OpenDDE v2 engines for **H100 and A100** and a native-precision engine for **SM8x and SM90** on Linux x86-64. Use the [SIF build and runner](opendde-v2/sif/) for RTX 3090, Mol-1 or other supported models. The [standalone tuned build](#build) targets OpenDDE v2 on a single A100 or H100. The original `./build.sh` and `./cf-af3` are unchanged.
 
 The starting point is [sokrypton/colabfold-cuda at b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9), the revision used for the v8 experiments. This is an independent fork.
 
-**RTX 3090 and other models.** The default SIF [`cf-cuda-od2-fast-x64-cu12`](opendde-v2/sif/) automatically uses original cf-af3 on a 3090 or when a different model is requested. Across RTX 3090, A100 and H100, [18 paired checks](opendde-v2/sif/README.md#paired-image-results) matched all 1,440 files against the selected source image for OpenDDE v2, Mol-1 and Protenix v2. Use `--original --model=opendde_v2` to force the original path. The [native optimized build and v8 SIF](opendde-v2/BENCHMARKS.md#hardware-checks) still require a single H100 or A100. Repacking the image requires both prior images.
+## Inference defaults in version 10
 
-## Results against original cf-cuda
+| Model | Trunk passes per seed | Diffusion updates | Default engine |
+|---|---:|---:|---|
+| OpenDDE v2 | 8–20, adaptive | 144, nonuniform | Optimized on one visible H100 or A100, portable elsewhere |
+| Mol-1 | 20, fixed | 144, nonuniform | Portable |
+| Other supported models, including Protenix v2 | 10, fixed | 200 | Portable |
+
+`--min-cycle` and `--max-cycle` both **include the first pass**. Set them equal for a fixed count. `--steps` controls the sampler independently. The old extra-recycle flags are rejected at the new launchers. The original engine remains available via `--original`. See the [version 10 validation](opendde-v2/sif/README.md#validation) for matched-count and default comparisons. Earlier images have different command lines and device selection.
+
+## RTX 3090 and RTX 4090 tests
+
+OpenDDE v2, four selected cases per GPU, five seeds and five samples per seed. Each original-to-default comparison ran on one physical card. Timings include process startup and output. Original cf-cuda used 20 passes and 200 steps. Version 10 used the portable engine with adaptive passes and 144 nonuniform steps.
+
+| GPU | Original → default (s) | Speedup | Mean top-1 DockQ | Loss > 0.05 |
+|---|---:|---:|---:|---:|
+| RTX 3090 24 GB | 1060.54 → 515.28 | 2.058× | 0.64064 → 0.43651 | 2/4 |
+| RTX 4090 24 GB | 527.71 → 264.72 | 1.993× | 0.64825 → 0.44477 | 2/4 |
+
+![Process times and top-ranked DockQ against original cf-cuda on RTX GPUs](opendde-v2/sif/rtx-v10.png)
+
+Speed depends on the stopping point. On the 3090, 10ND and 9XTH lost more than 0.35 DockQ. 9XTH also varied between two original-image runs. These four inputs cannot establish a population-wide accuracy estimate. The [breakdown](opendde-v2/sif/validation-v10.md) separates matched counts, shorter diffusion and early stopping. The Mol-1 and Protenix v2 matched-count checks on four GPU models matched 960/960 files.
+
+## Results against original cf-cuda in the v8 study
 
 **At 20 trunk passes and 200 diffusion steps, v8 achieved a 1.269× speedup on H100 and 1.093× on A100.** With both a shorter diffusion schedule and adaptive recycling, the overall speedups were 2.573× and 2.323×. Each GPU has 80 GB. Its control is original cf-cuda on the same model and capacity.
 
@@ -45,6 +66,8 @@ We cloned [819ee6c8](https://github.com/fc-jian/colabfold-cuda/commit/819ee6c8ac
 [Budget chart](opendde-v2/benchmarks/figures/budget.png) · [Per-input results](opendde-v2/benchmarks/cases.csv) · [All four budgets](opendde-v2/benchmarks/budgets.csv) · [Fresh paired runs](opendde-v2/benchmarks/paired.csv)
 
 ## Build
+
+These commands build the tuned H100 and A100 engines. For other models and supported devices, follow the [portable build and packaging steps](opendde-v2/sif/README.md#build-the-image).
 
 Use Linux x86-64 with Git, GNU patch, Python 3.9+, a CUDA-compatible C++17 host compiler and the CUDA toolkit with nvcc, cuBLAS, CUPTI headers and driver stubs. Inference also requires a compatible NVIDIA driver and libzstd. Use a checkout with LF line endings.
 
@@ -92,10 +115,10 @@ The model is `opendde_v2`. The default is five samples per seed, using the job's
 
 | Flags | Trunk passes | Diffusion steps |
 |---|---:|---:|
-| Omit both | 8–20, adaptive per seed | 144 |
-| `--recycles=N` only | N + 1 | 144 |
-| `--steps=M` only | 10 | M |
-| `--recycles=19 --steps=200` | 20 | 200 |
+| No budget flags | 8–20, adaptive per seed | 144 |
+| `--min-cycle=N --max-cycle=N` | N | 144 |
+| `--steps=M` only | 8–20, adaptive per seed | M |
+| `--min-cycle=20 --max-cycle=20 --steps=200` | 20 | 200 |
 
 The last row matches the control's work budget while retaining mixed precision and optimized kernels. For the original control use the unmodified [upstream AF3 path](af3/README.md) with `--model=opendde_v2` and the same seeds, samples, MSA cap and inputs.
 
@@ -119,6 +142,7 @@ The runner accepts 2–1,024 tokens. Historical 5 × 5 complex validation reache
 | Trunk and sampler | Stop after two consecutive global and cross-chain distance RMS changes below 0.35 Å, with a floor of 8 and a cap of 20 passes. Keep the first 121 stochastic updates on the 200-step grid and reduce the tail to 23 updates. |
 | [H100](opendde-v2/sm90a/) | FP8 projections in 36 blocks, including outgoing projections. TMA and WGMMA kernels, shared-bias Triangle Attention, double buffering and fused residual writes. |
 | [A100](opendde-v2/sm80/) | INT8 weights and activations in 47 blocks, including outgoing projections. Selective 48-key attention tiles, the existing 64-key path and buffered output projections. |
+| [Portable engine](opendde-v2/portable/) | Keep native projection precision. Reuse attention and gate kernels on compatible layouts. Mol-1 also specializes normalization for 320 and 448 channels. |
 | [Memory and batching](opendde-v2/run5x5.py) | Select workspace and sample batches from input shape and available memory. Release graph allocations between seeds for long or memory-constrained runs. |
 
 ## Source and model terms

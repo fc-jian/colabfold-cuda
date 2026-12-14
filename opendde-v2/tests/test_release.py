@@ -56,15 +56,22 @@ class Launcher(unittest.TestCase):
             self.assertIn("--tri-fast", args)
 
     def test_budget_overrides(self):
-        for flags, r, steps in [(["--steps=128"], 9, 128),
-                                (["--recycles=5"], 5, 144),
-                                (["--steps=200", "--recycles=19"], 19, 200)]:
+        for flags,lo,hi,steps in [
+            (["--steps=128"],8,20,128),
+            (["--steps=144"],8,20,144),
+            (["--min-cycle=6","--max-cycle=6"],6,6,144),
+            (["--min-cycle=1","--max-cycle=1"],1,1,144),
+            (["--steps=200","--min-cycle","20","--max-cycle","20"],20,20,200),
+            (["--min-cycle=4","--max-cycle=7","--steps=200"],4,7,200)]:
             args = self.invoke("--batch=list.txt", "--samples=3", *flags)
-            self.assertIn(f"--recycles={r}", args)
+            self.assertIn(f"--recycles={hi-1}", args)
             self.assertIn(f"--steps={steps}", args)
             self.assertIn("--samples=3", args)
-            self.assertNotIn("--adaptive-recycle", args)
-            self.assertEqual("--sde-base=200" in args, steps in (128, 144))
+            self.assertEqual("--adaptive-recycle" in args,lo<hi)
+            if lo<hi:
+                self.assertIn(f"--adaptive-min={lo}",args)
+                self.assertIn(f"--adaptive-max={hi}",args)
+            self.assertEqual("--sde-base=200" in args, steps in (128,144))
 
     def test_invalid_options(self):
         for flag in ("--steps=0", "--recycles=-1", "--samples=0", "--exact",

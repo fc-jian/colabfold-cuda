@@ -1,21 +1,22 @@
-# cf-cuda-od2-fast-x64-cu12 with original-engine fallback
+# cf-cuda-od2-fast-x64-cu12 10.0
 
-[Native build](../../README.md) · [Dispatch code](dispatch.cpp) · [Validation](#validation)
+[Native build](../../README.md) · [Dispatch code](dispatch.cpp) · [Validation](#validation) · [Historical v9 results](#historical-v9-validation)
 
-The default image is `cf-cuda-od2-fast-x64-cu12.sif`. The internal version is `9.0` and the paired measurements use the label `v9`. This rename leaves the tested SIF unchanged.
+The image contains optimized, portable and original engines for Linux x86-64. Supply the weights, CCD, inline inputs and a compatible NVIDIA driver separately. Check `--info` for version `10.0`. The previous version uses the same filename and a different interface.
 
-The image packages the existing v8 OpenDDE v2 engines alongside the original cf-af3 binaries. It chooses the engine **before** inference. Model weights, CCD, prepared alignments and a compatible NVIDIA driver are external. The native build in the repository root is independent of this optional packaging recipe.
+| Requested model | Minimum cycle | Maximum cycle | Diffusion steps | Engine |
+|---|---:|---:|---:|---|
+| OpenDDE v2, including an omitted model | 8 | 20 | 144 | Optimized on one visible A100 or H100, portable on other supported GPUs |
+| `--model=mol1` | 20 | 20 | 144 | Portable |
+| Other supported models, including `--model=protenix2` | 10 | 10 | 200 | Portable |
 
-| Request | Visible GPUs | Engine |
-|---|---|---|
-| `--model=opendde_v2` or omitted model | One A100 (8.0) or H100 (9.0) | v8, including its precision policy and adaptive schedule |
-| OpenDDE v2 | RTX 3090 (8.6), another original-supported device, or multiple visible GPUs | Original cf-af3 with OpenDDE v2 |
-| Any other explicit model | Within the original image's hardware coverage | Original cf-af3 with that model's options |
-| `--original` | Within the original image's hardware coverage | Original command, including its own default model if none is specified |
+## Cycle and sampler controls
 
-The upstream image contains SM80 for compute capability 8.x and SM90a for 9.0. Forwarding a command preserves upstream model, input, driver, VRAM and multi-GPU limits. A requested model needs its own compatible checkpoint and inputs. Selecting a route cannot validate them. Server clients can run without a local GPU. Use `--original` on both ends of an original-engine resident session.
+Each cycle includes one trunk pass. The first pass counts as 1, including for Chai-1. Set `--min-cycle` and `--max-cycle` to the same positive integer to disable stopping. When only one bound is given, the other keeps its default unless needed to make a valid interval. The range is 1–1,024. The launchers reject reversed explicit bounds and the old extra-recycle flags. Changing `--steps` alone leaves the cycle policy intact.
 
-Use `--original --model=opendde_v2` to run the original OpenDDE v2 engine even on an A100 or H100. A request for `--recycles=19 --steps=200` alone keeps the optimized engine on supported hardware. The two paths can return different predictions. No failed run is retried, no samples are dropped and no model is substituted to fit memory.
+With a variable interval, convergence requires two consecutive changes below 0.35 Å. This requires at least three observations. OpenDDE v2 and Mol-1 use both global and cross-chain RMS changes on eligible dense inputs. The portable engine uses the upstream distogram change on other models or layouts. With no convergence the final pass is the upper bound. For OpenDDE v2 and Mol-1 the 144-step schedule preserves the first 121 stochastic updates of the 200-step grid and selects 23 tail updates. A 128-step option retains 7 tail updates. Other counts and custom sampler settings follow the native sampler.
+
+The SM80 build covers SM8x, including RTX 3090. SM90a targets SM90. The portable engine retains native projection precision. It can select tiled triangle attention for compatible 256, 320, 448 and 512 channel tensors. The [layout checks](../portable/adapt.py) restrict new kernels to compatible shapes and masks. The optimized OpenDDE v2 engines retain 36 FP8 blocks on H100 or 47 INT8 blocks on A100. Force the portable path with `--portable`. The explicit `--original` path preserves upstream defaults, requires a named model for cycle overrides and accepts fixed counts only. Keep model and budget settings on the worker for resident jobs. Use one visible GPU for these measurements.
 
 ## Using an existing release
 
@@ -46,32 +47,44 @@ python3 "$REL/run5x5.py" "$INPUT_JSON" "$WORK" \
   --model opendde_v2
 ```
 
-For Mol-1 or Protenix v2, use `--model mol1` or `--model protenix2` and a fresh directory. For the original 20-pass, 200-step OpenDDE v2 benchmark, append `--original --recycles 19 --steps 200 --max-msa 1280`. The runner records `engine`, actual passes and steps, elapsed inference time and the top-ranked file in `result.json`. It sends token counts outside 2–1,024 to the original engine and can split long jobs by seed. Upstream limits still apply. `--prepare-only` skips GPU discovery and leaves the route unspecified.
+Use a fresh work directory for each run. Example arguments for the bundled 5 × 5 runner are shown below. For direct invocation inside the SIF, pass the model in the form `--model=NAME`.
 
-Use `"$RT" run --nv --cleanenv --bind ... "$REL/cf-cuda-od2-fast-x64-cu12.sif" --model=NAME ...` for custom seeds or other [native options](../../af3/README.md). Native arguments use the equals sign. Mount input, output, CUDA cache, weights and CCD paths into the container.
-
-## Repack from two pinned images
-
-This recipe needs **both** input SIFs. The repository contains source only. Use Linux x86-64, Python 3.9+, a C++17 compiler, the CUDA 12.6 toolkit with static cudart, SquashFS tools, SingularityCE or Apptainer, and a new output directory. The two input images must match these SHA-256 digests.
-
-| Input | SHA-256 |
+| Purpose | Arguments to add to `run5x5.py` |
 |---|---|
-| Original cf-cuda | `e68af37da2007cf6b9b6de9a765ae2d947d3e96b3cec50555b2d11a436b71bd9` |
-| OpenDDE v2 v8 | `0e79f5ba648f09d84f139c1f2e3c4547c5adc8c6ecca3dcbea05566dd18977e0` |
+| OpenDDE v2 default | `--model opendde_v2 --max-msa 1280` |
+| Keep the default adaptive interval and use 200 steps | `--model opendde_v2 --steps 200 --max-msa 1280` |
+| Fixed 20 passes, compressed schedule | `--model opendde_v2 --min-cycle 20 --max-cycle 20 --max-msa 1280` |
+| Match the original study's counts | `--model opendde_v2 --min-cycle 20 --max-cycle 20 --steps 200 --max-msa 1280` |
+| Use the original binary for that control | `--original --model opendde_v2 --min-cycle 20 --max-cycle 20 --steps 200 --max-msa 1280` |
+| Mol-1 default | `--model mol1 --max-msa 1024` |
+| Explicit interval for Protenix v2 | `--model protenix2 --min-cycle 6 --max-cycle 10 --max-msa 1024` |
 
-From the repository root, use the following commands.
+The runner checks the image hash, saves commands, verifies the route, pass and step counts and records the top-ranked output in `result.json`. See `route.phases` for the five actual pass counts. `--prepare-only` skips GPU discovery. The runner uses the portable path outside the tuned 2–1,024 token interval and can isolate seeds under memory pressure. Model and VRAM limits still apply. An error never triggers a silent reduction in candidate count.
+
+## Build the image
+
+Start from a recursive checkout as in the [native instructions](../../README.md#build). Use CUDA 12.6 with static cudart, a compatible C++17 compiler, Python 3.9+, GNU patch, SquashFS tools and SingularityCE or Apptainer. Set `ORIGINAL_SIF` to the original cf-cuda image with SHA-256 `e68af37da2007cf6b9b6de9a765ae2d947d3e96b3cec50555b2d11a436b71bd9`. Its two original binaries and userspace are preserved. Choose a new output directory.
 
 ```bash
-python3 -B opendde-v2/sif/test_dispatch.py
-python3 -B opendde-v2/sif/build_sif.py \
-  --original "$ORIGINAL_SIF" --v8 "$V8_SIF" \
-  --cuda /usr/local/cuda-12.6 --output "$REL"
-(cd "$REL" && sha256sum -c FILES.sha256)
+export CUDA_HOME=/usr/local/cuda-12.6
+python3 opendde-v2/build.py --arch both --verify
+for arch in sm80 sm90a; do
+  python3 opendde-v2/portable/build.py --arch "$arch"
+done
+python3 opendde-v2/sif/build_sif.py --original "$ORIGINAL_SIF" \
+  --engines opendde-v2/build --output ./release
+(cd release && sha256sum -c FILES.sha256)
 ```
 
-Only the launcher is compiled. The packer checks the runtime libraries, the upstream revision, the dispatcher behavior and the SHA-256 of all four engines after unpacking the rebuilt SIF. The output includes a matching `run5x5.py` with the local image digest embedded. SIF metadata can change the image digest between builds. Keep each runner with its own image.
+The portable builds also work independently of the SIF. Run `opendde-v2/build/portable-sm80` or `opendde-v2/build/portable-sm90a` with `--model=NAME`, the same cycle bounds, native input and output flags, and matching model data. Image selection flags such as `--show-target` and `--original` belong to the SIF dispatcher. Use the [host tests](../tests/) and `--prepare-only` on each build to check source preparation without a GPU.
 
 ## Validation
+
+The tested version 10.0 image has SHA-256 `59eb662173abe784d8a483e993406a2888902e1ab9e7bea992e9cbaddc3e9144`. Its build checks all six binaries and 297 device and argument combinations. Simulated dispatch checks do not establish hardware support.
+
+See [GPU results, protocol and individual changes](validation-v10.md) and [per-run measurements](validation-v10.csv) for this build.
+
+## Historical v9 validation
 
 The tested v9 image has SHA-256 `50b6656daea60f5e76b0b02bc3186553ca2976eccdbbf91de04c4370c79df77a`. Host tests cover device and model selection, original mode, argument preservation and conflicting options. The 158 dispatch checks include simulated devices and require no GPU.
 
