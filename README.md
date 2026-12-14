@@ -6,6 +6,8 @@ This branch adds a single-GPU OpenDDE v2 inference engine for **NVIDIA H100 and 
 
 The starting point is [sokrypton/colabfold-cuda at b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9), the revision used for the v8 experiments. This is an independent fork.
 
+**RTX 3090 (SM86) is unsupported.** The v8 image can report `sm80` for this card during discovery, but both the public launcher and the INT8 engine reject it. See the [hardware checks](opendde-v2/BENCHMARKS.md#hardware-checks).
+
 ## Results against original cf-cuda
 
 Historical v8 engine measurements with matched inputs on the same GPU model and memory capacity. Each run retained 25 candidates per input. Time includes startup, model loading, computation and output.

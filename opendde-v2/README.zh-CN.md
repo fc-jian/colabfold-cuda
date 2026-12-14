@@ -4,6 +4,8 @@
 
 本分支从 [sokrypton/colabfold-cuda 的 b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9) 派生，提供定稿 v8 的 H100 和 A100 内核、精度策略、自适应停步和显存调度。优化代码位于 `opendde-v2/`，原来的 `./build.sh` 和 `./cf-af3` 保留上游行为。这里提供原生源码构建，模型权重、CCD、评测输入和 SIF 均未随仓库上传。
 
+**RTX 3090 24 GB 暂不支持。** 定稿 SIF 的 `--show-target` 虽然会显示 `sm80`，但 3090 的实际算力为 8.6，公开入口和内部 INT8 引擎均拒绝运行。236-token 输入在硬件检查阶段退出，未出现显存不足，也未生成候选。详见[实机兼容性检查](BENCHMARKS.md#hardware-checks)。
+
 ## 速度和精度
 
 以下为 CUDA 12.6.77 历史测试，基线均为同型号、同显存容量的原始 cf-cuda。每例固定 101–105 五个种子，每个种子五个候选，按原生排名选出第一名计算 DockQ。

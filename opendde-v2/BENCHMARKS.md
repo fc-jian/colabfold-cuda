@@ -87,3 +87,17 @@ An earlier six-case SM80 test on A100 40 GB took 1,937.75 → 841.20 s (2.304×)
 ## Reproduction boundaries
 
 The v8 image was separately checked on two inputs per architecture (9XTH and 9Z9F). Candidate structures, confidence files and rankings matched the packaged engines' earlier outputs. Those checks cover the historical default batch mode. The [source manifests](sm90a/sources.sha256) for [both targets](sm80/sources.sha256) cover the assembled AF3 sources, the selected CUDA kernels and the profile header. They allow `build.py --prepare-only` to catch source drift before compilation. They cannot prove bitwise equivalence of a different toolchain or validate a new GPU run.
+
+## Hardware checks
+
+A fresh recursive clone of [819ee6c8](https://github.com/fc-jian/colabfold-cuda/commit/819ee6c8acbe07f9958f3f0cfc2e4ee5638c6ecf) passed the 8 host tests and the source checks for both targets. With CUDA 12.6, the SHA-256 hashes of all named CUDA machine-code sections matched those of the corresponding engines in v8 (755/755 on SM80 and 882/882 on SM90a). The enclosing fatbinary hashes differ. This static test compares compiled device instructions only.
+
+**RTX 3090 24 GB.** On a GeForce RTX 3090 with driver 560.35.05, CUDA runtime 12.6 and 24,155 MiB free, we tested the unmodified v8 SIF on 9HO4 (236 tokens, five seeds and five samples). The image SHA-256 was `0e79f5ba648f09d84f139c1f2e3c4547c5adc8c6ecca3dcbea05566dd18977e0`.
+
+| Check | Observation |
+|---|---|
+| Help, build information and device discovery | Succeeded. The image reported compute capability 8.6 and target `sm80`. |
+| Public image batch and release runner | Both exited with code 2 before inference. The [native dispatcher](dispatch.cpp) also requires 8.0 or 9.0. |
+| Embedded SM80 engine, diagnostic only | Loaded the input, then exited with code 2 at the [INT8 hardware check](sm80/src/cf7_ampere.cuh#L14-L19). The engine requires `ccOf() == 80`. Peak sampled usage was 6,277 MiB. |
+
+The failure was a hardware compatibility check. No out-of-memory error occurred and no candidates were produced. There is no inference time or DockQ measurement for this card.
