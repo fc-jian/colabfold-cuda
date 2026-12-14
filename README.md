@@ -6,20 +6,43 @@ This branch adds a single-GPU OpenDDE v2 inference engine for **NVIDIA H100 and 
 
 The starting point is [sokrypton/colabfold-cuda at b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9), the revision used for the v8 experiments. This is an independent fork.
 
-**RTX 3090 and other models.** The [optional v9 SIF](opendde-v2/sif/) automatically uses original cf-af3 on a 3090 or when a different model is requested. On a 24 GB RTX 3090 we verified matching OpenDDE v2, Mol-1 and Protenix v2 outputs against original cf-cuda. Use `--original --model=opendde_v2` to force the original path. The [native optimized build and v8 SIF](opendde-v2/BENCHMARKS.md#hardware-checks) still require a single H100 or A100. Repacking v9 requires both prior images.
+**RTX 3090 and other models.** The [optional v9 SIF](opendde-v2/sif/) automatically uses original cf-af3 on a 3090 or when a different model is requested. Across RTX 3090, A100 and H100, [18 paired checks](opendde-v2/sif/README.md#paired-image-results) matched all 1,440 files against the selected source image for OpenDDE v2, Mol-1 and Protenix v2. Use `--original --model=opendde_v2` to force the original path. The [native optimized build and v8 SIF](opendde-v2/BENCHMARKS.md#hardware-checks) still require a single H100 or A100. Repacking v9 requires both prior images.
 
 ## Results against original cf-cuda
 
-Historical v8 engine measurements with matched inputs on the same GPU model and memory capacity. Each run retained 25 candidates per input. Time includes startup, model loading, computation and output.
+**At 20 trunk passes and 200 diffusion steps, v8 achieved a 1.269× speedup on H100 and 1.093× on A100.** With both a shorter diffusion schedule and adaptive recycling, the overall speedups were 2.573× and 2.323×. Each GPU has 80 GB. Its control is original cf-cuda on the same model and capacity.
 
-| GPU | Cases | Total time, original → v8 | Speedup | Mean top-1 DockQ, original → v8 | DockQ drops > 0.05 |
+Both GPUs used the same 100 inputs (236–911 tokens), with five samples for each seed from 101 through 105. For each configuration we selected the candidate with the highest full-precision `ranking_score` among the 25 predictions, then evaluated it with DockQ 2.1.3. Ratios use total wall time. For each GPU the successive changes capture implementation and precision, fewer diffusion steps, then fewer trunk passes.
+
+| GPU | Configuration | Passes / steps | Seconds per input | vs previous | vs original | Mean top-1 DockQ |
+|---|---|---:|---:|---:|---:|---:|
+| H100 | Original cf-cuda | 20 / 200 | 125.26 | — | 1.000× | 0.48801 |
+| H100 | v8, same counts | 20 / 200 | 98.71 | 1.269× | **1.269×** | 0.49082 |
+| H100 | Shorter diffusion | 20 / 144 | 96.46 | 1.023× | 1.299× | 0.49115 |
+| H100 | Adaptive recycling | 8–20 / 144 | 48.67 | 1.982× | **2.573×** | 0.48030 |
+| A100 | Original cf-cuda | 20 / 200 | 233.97 | — | 1.000× | 0.48399 |
+| A100 | v8, same counts | 20 / 200 | 214.07 | 1.093× | **1.093×** | 0.48742 |
+| A100 | Shorter diffusion | 20 / 144 | 209.39 | 1.022× | 1.117× | 0.48684 |
+| A100 | Adaptive recycling | 8–20 / 144 | 100.70 | 2.079× | **2.323×** | 0.48245 |
+
+Both fixed-budget runs were paired on the same device. The original and default rows reuse 100 historical H100 pairs and 84 historical A100 pairs, with 16 new A100 pairs. Batch conditions can affect these ratios. The expanded panel includes screening and related cases. See the [separate 84-case holdout and paired checks](opendde-v2/BENCHMARKS.md).
+
+**Top-1 DockQ fell by more than 0.05 for 6 H100 inputs and 6 A100 inputs.** On both GPUs 12UB lost accuracy even at the original work budget. The large drops on 9WC7 (H100) and 9XTH (A100) appeared with adaptive stopping. See [individual losses and scores by stage](opendde-v2/BENCHMARKS.md#individual-losses).
+
+![Inference time versus token count for original cf-cuda and v8 defaults](opendde-v2/benchmarks/figures/runtime.png)
+
+![Fraction of top-ranked structures above each DockQ threshold](opendde-v2/benchmarks/figures/dockq.png)
+
+### Fresh build versus the v8 release SIF
+
+We cloned [819ee6c8](https://github.com/fc-jian/colabfold-cuda/commit/819ee6c8acbe07f9958f3f0cfc2e4ee5638c6ecf) recursively and followed the single-target instructions below on each GPU with CUDA 12.6.77. We reran eight inputs per GPU, pairing source and SIF defaults on the same physical device. A ratio above one favors the native build. Each input contributes 25 structures, 25 confidence summaries, 25 full confidence files and 5 ranking CSVs.
+
+| GPU | v8 SIF → source, seconds | SIF / source | Identical files | Same top pick | Max absolute ΔDockQ |
 |---|---:|---:|---:|---:|---:|
-| H100 80 GB | 100 | 12,525.73 → 4,867.31 s | **2.573×** | 0.48801 → 0.48030 | 6/100 |
-| A100 80 GB | 84 | 17,288.62 → 7,490.35 s | **2.308×** | 0.49171 → 0.49281 | 5/84 |
+| H100 80 GB | 541.11 → 535.95 | 1.010× | 640/640 | 8/8 | 0 |
+| A100 80 GB | 1,115.96 → 1,112.70 | 1.003× | 640/640 | 8/8 | 0 |
 
-**The headline speedups include fewer trunk passes and diffusion steps.** The original control ran 20 trunk passes and 200 diffusion steps. This branch defaults to 8–20 passes and 144 steps. Average trunk time per pass improved by 1.306× on H100 and 1.109× on A100.
-
-**Individual results can change substantially.** On H100, top-1 DockQ for 12UB went from 0.52618 to 0.01286. Check [losses, timing definitions and evaluation limits](opendde-v2/BENCHMARKS.md) before choosing a profile. The tables describe earlier GPU runs with CUDA 12.6. Rebuilding with a different compiler or running new inputs may change speed, ranking and quality.
+[Budget chart](opendde-v2/benchmarks/figures/budget.png) · [Per-input results](opendde-v2/benchmarks/cases.csv) · [All four budgets](opendde-v2/benchmarks/budgets.csv) · [Fresh paired runs](opendde-v2/benchmarks/paired.csv)
 
 ## Build
 
@@ -35,7 +58,7 @@ opendde-v2/build/opendde-v2 --info
 
 For one target use `--arch sm80` on A100 or `--arch sm90a` on H100. Set `--jobs 2` to limit compiler parallelism. The build applies the shared and device-specific changes in a temporary directory and places the dispatcher, help and engines together in `opendde-v2/build/`. Use the **dispatcher** for all runs. It sets kernel selection before each engine starts.
 
-Both targets were compiled and linked with CUDA 13.2 and GCC 11 on Ubuntu 22.04 under WSL. The device code was checked with `cuobjdump`. GPU inference with these new binaries remains untested.
+Both targets were compiled and linked with CUDA 13.2 and GCC 11 on Ubuntu 22.04 under WSL. The device code was checked with `cuobjdump`. The inference checks above used the CUDA 12.6.77 Linux builds.
 
 To check the source assembly and run the host tests without CUDA, weights or a GPU, run the following from the checkout.
 

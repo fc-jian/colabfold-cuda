@@ -1,29 +1,50 @@
 # OpenDDE v2 单卡推理加速
 
-[English README](../README.md) · [基准测试与逐例回退](BENCHMARKS.md) · [上游原始说明](../README.upstream.md)
+[English README](../README.md) · [基准测试与逐例精度变化](BENCHMARKS.md) · [上游原始说明](../README.upstream.md)
 
 本分支从 [sokrypton/colabfold-cuda 的 b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9) 派生，提供定稿 v8 的 H100 和 A100 内核、精度策略、自适应停步和显存调度。优化代码位于 `opendde-v2/`，原来的 `./build.sh` 和 `./cf-af3` 保留上游行为。这里提供原生源码构建，模型权重、CCD、评测输入和 SIF 均未随仓库上传。
 
-**RTX 3090 可用 [v9 镜像](sif/)。** v9 只在单张可见 A100 或 H100 上为 OpenDDE v2 选择 v8，其余设备或模型按原始 cf-af3 的能力运行。已在 RTX 3090 24 GB 上实测 OpenDDE v2、Mol-1 和 Protenix v2，三者的输出均与原版逐字节一致。镜像可用 `--original --model=opendde_v2` 强制原版，用 `--show-target` 查看 `route`。原生优化构建和[原 v8 镜像](BENCHMARKS.md#hardware-checks)仍限 A100 和 H100。封装 v9 需提供两个原始镜像。
+**RTX 3090 可用 [v9 镜像](sif/)。** v9 只在单张可见 A100 或 H100 上为 OpenDDE v2 选择 v8，其余设备或模型按原始 cf-af3 的能力运行。在 RTX 3090 24 GB、A100 80 GB 和 H100 80 GB 上实测 OpenDDE v2、Mol-1 和 Protenix v2，[18 组共 1,440 份输出](sif/README.md#paired-image-results)均与各自对照逐字节一致。镜像可用 `--original --model=opendde_v2` 强制原版，用 `--show-target` 查看 `route`。原生优化构建和[原 v8 镜像](BENCHMARKS.md#hardware-checks)仍限 A100 和 H100。封装 v9 需提供两个原始镜像。
 
 ## 速度和精度
 
-以下整体提速包含减少主干轮数和扩散步数的收益。原版运行 20 轮和 200 步，优化默认配置运行 8–20 轮和 144 步。
+**固定 20 轮主干、200 步扩散时，H100 加速 1.269×，A100 加速 1.093×。** 同时缩短扩散并启用自适应停步后，总提速为 2.573× 和 2.323×。两张卡均为 80 GB，各自对照同型号、同容量的原始 cf-cuda。
 
-以下为 CUDA 12.6.77 历史测试，基线均为同型号、同显存容量的原始 cf-cuda。每例固定 101–105 五个种子，每个种子五个候选，按原生排名选出第一名计算 DockQ。
+两张卡使用同一组 100 例，长度 236–911 token。每例种子 101–105，各生成 5 个候选。各配置独立按 CSV 中未舍入的 `ranking_score` 选首名，再用 DockQ 2.1.3 评分。下表按总时间求比值，每张卡的“较上行”依次衡量内核及精度、扩散步数和主干轮数的变化。
 
-| GPU | 样本数 | 原版 → 优化版总耗时 | 整体加速 | 平均首选 DockQ | 降幅超过 0.05 |
+| GPU | 配置 | 实际轮数 / 步数 | 每例秒数 | 较上行 | 较原版 | 平均首选 DockQ |
+|---|---|---:|---:|---:|---:|---:|
+| H100 | 原始 cf-cuda | 20 / 200 | 125.26 | — | 1.000× | 0.48801 |
+| H100 | v8 同预算 | 20 / 200 | 98.71 | 1.269× | **1.269×** | 0.49082 |
+| H100 | 缩短扩散 | 20 / 144 | 96.46 | 1.023× | 1.299× | 0.49115 |
+| H100 | 自适应停步 | 8–20 / 144 | 48.67 | 1.982× | **2.573×** | 0.48030 |
+| A100 | 原始 cf-cuda | 20 / 200 | 233.97 | — | 1.000× | 0.48399 |
+| A100 | v8 同预算 | 20 / 200 | 214.07 | 1.093× | **1.093×** | 0.48742 |
+| A100 | 缩短扩散 | 20 / 144 | 209.39 | 1.022× | 1.117× | 0.48684 |
+| A100 | 自适应停步 | 8–20 / 144 | 100.70 | 2.079× | **2.323×** | 0.48245 |
+
+两组固定预算在同卡配对。原版与默认组沿用 H100 的 100 例和 A100 的 84 例历史数据，另补 A100 的 16 例。不同批次会影响计时。扩展到 100 例后包含曾用于筛选或与其相关的输入。[原 84 例留出结果和逐例差异](BENCHMARKS.md)单独保留。
+
+**单例精度可能下降。** H100 有 6 例、A100 有 6 例的首选 DockQ 下降超过 0.05。两张卡的 12UB 在相同轮数和步数下已明显失分。H100 的 9WC7 和 A100 的 9XTH 则在自适应停步后大幅下降。详见[逐档分数](BENCHMARKS.md#when-did-the-losses-appear)。
+
+![按输入长度对比原始 cf-cuda 和默认配置的推理时间](benchmarks/figures/runtime.png)
+
+![首选 DockQ 高于各个阈值的实际比例](benchmarks/figures/dockq.png)
+
+### 从 GitHub 重新编译与定稿 SIF 对照
+
+从 [819ee6c8](https://github.com/fc-jian/colabfold-cuda/commit/819ee6c8acbe07f9958f3f0cfc2e4ee5638c6ecf) 重新递归克隆，在每种卡上用 CUDA 12.6.77 按下文单独编译。每张卡新测 8 例，源码版与 v8 保持默认参数，在同一物理卡顺序执行。比值大于 1 表示源码版更快。每例比较 25 份结构、25 份置信度摘要、25 份完整置信度和 5 份排名表。
+
+| GPU | SIF → 源码总秒数 | SIF / 源码 | 相同文件 | 相同首选 | 最大 DockQ 绝对差 |
 |---|---:|---:|---:|---:|---:|
-| H100 80 GB | 100 | 12,525.73 → 4,867.31 秒 | **2.573×** | 0.48801 → 0.48030 | 6 例 |
-| A100 80 GB | 84 | 17,288.62 → 7,490.35 秒 | **2.308×** | 0.49171 → 0.49281 | 5 例 |
+| H100 80 GB | 541.11 → 535.95 | 1.010× | 640/640 | 8/8 | 0 |
+| A100 80 GB | 1,115.96 → 1,112.70 | 1.003× | 640/640 | 8/8 | 0 |
 
-自动停步占 H100 和 A100 总节时的 71.56% 和 85.40%。按每例实际执行轮次折算，单轮主干分别加速 1.306× 和 1.109×。两组测试的输入范围和执行条件有差异，详见[统计口径](BENCHMARKS.md#protocol)。
-
-**个别输入可能明显退化。** H100 上 12UB 的首选 DockQ 从 0.52618 降至 0.01286，9WC7 下降 0.70712。A100 上 9XTH 下降 0.55453。A100 40 GB 只有早期 6 例补充测试。新编译器、新设备及不同输入需要单独验证。
+[预算分解图](benchmarks/figures/budget.png) · [逐例基准](benchmarks/cases.csv) · [四种预算](benchmarks/budgets.csv) · [同卡复核](benchmarks/paired.csv)
 
 ## 构建
 
-在 Linux x86-64 上使用 Git、GNU patch、Python 3.9 以上、兼容 CUDA 的 C++17 编译器和完整 CUDA Toolkit。运行需要相应的 NVIDIA 驱动、cuBLAS 和 libzstd。两套引擎已在 WSL 的 Ubuntu 22.04 上使用 CUDA 13.2 和 GCC 11 编译、链接，并经 `cuobjdump` 核对设备代码。这次新编译的二进制尚未在 A100 和 H100 上复跑推理。
+在 Linux x86-64 上使用 Git、GNU patch、Python 3.9 以上、兼容 CUDA 的 C++17 编译器和完整 CUDA Toolkit。运行需要相应的 NVIDIA 驱动、cuBLAS 和 libzstd。两套引擎已在 WSL 的 Ubuntu 22.04 上使用 CUDA 13.2 和 GCC 11 编译、链接，并经 `cuobjdump` 核对设备代码。上面的实机推理对照使用 Linux 下的 CUDA 12.6.77 构建。
 
 ```bash
 git clone --branch opendde-v2-optimized --recurse-submodules https://github.com/fc-jian/colabfold-cuda.git

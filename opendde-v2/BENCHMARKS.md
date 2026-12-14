@@ -2,36 +2,43 @@
 
 [Build and run](../README.md) · [中文说明](README.zh-CN.md)
 
-These are historical measurements of the engines used for the v8 container, compiled with CUDA 12.6.77. The portable source build in this branch has a new native dispatcher. Its compile and host checks are separate from the GPU measurements below.
+The 100-case panels compare original cf-cuda with the engines packaged in the v8 release. The [rebuild check](#five-way-checks-on-the-same-physical-gpu) also compares the actual release SIF and the GitHub source build directly. All use CUDA 12.6.77. Run `python3 opendde-v2/benchmarks/verify.py` from the repository root to [check the public tables](benchmarks/verify.py) with the Python standard library. The check recomputes the ratios and summary statistics from the CSV files. It requires no models, structures or GPU.
 
 ## Protocol
 
 - The baseline is original cf-cuda at [b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9), with OpenDDE v2, `--recycles=19 --steps=200`, the same GPU model and capacity, and the same prepared inputs, MSAs, templates and weights. Both paths used a 1,280 MSA cap and seeds 101–105 with five samples each.
 - Take the highest native ranking score across all 25 candidates from the full-precision CSV. Resolve ties by ascending seed, then sample index. Evaluate just that candidate against the reference using DockQ 2.1.3 with a fixed chain mapping and the antibody and antigen chains grouped into their respective sides. References are used only for evaluation.
-- Wall time starts at container process launch and ends at process exit. It includes model loading and output writes. Queue time, scoring and verification are separate. Speedup is the sum of original times divided by the sum of optimized times on matched inputs.
-- The H100 comparison used 100 cases, 236–911 tokens. The two batches had different CPU allocations (one core and two cores) and only four pairs shared a physical GPU. The A100 comparison used 84 cases, 244–849 tokens, with same-device pairing and balanced order. Nine screening cases and seven related cases were excluded before that comparison.
-- The 95% bootstrap intervals resample paired inputs on H100 (10,000 draws) and groups on A100 (62 groups, 50,000 draws). They describe variation across these inputs. Training overlap and more distant homology remain possible.
+- Wall time runs from launch of the native process or container through process exit. It includes model loading and output writes. Queue time, scoring and verification are separate. Overall speedup is the sum of original times divided by the sum of optimized times on matched inputs. CSV pass counts sum the five seeds. Step counts are per diffusion trajectory. Each pass count in a configuration label is per seed.
+- H100 and A100 use the same 100 inputs, 236–911 tokens. The H100 original and default rows are retained measurements. The batches had different CPU allocations (one core and two cores) and only four pairs shared a physical card. A100 combines 84 retained pairs with 16 additional pairs. Its original and default runs used the same physical device per case. The expanded A100 panel is a coverage check that includes screening and related cases.
+- We measured two additional v8 configurations for every input, holding the trunk at 20 passes. Each pair ran on one GPU with the order alternated between 200 and 144 steps. Timing differences between earlier and new batches can affect comparisons with the original and default profiles. Optimized kernels and precision remain enabled in both intermediate configurations.
+- Intervals for the full panels use 10,000 paired case bootstrap samples, seed 2401, and the 2.5th and 97.5th percentiles. They describe variability across these cases. They cannot rule out training overlap or account for all relatedness. The original holdout analysis used group resampling.
 
 ## Matched 80 GB results
 
 | Metric | H100 | A100 |
 |---|---:|---:|
-| Cases | 100 | 84 |
-| Total wall time, original → v8 | 12,525.73 → 4,867.31 s | 17,288.62 → 7,490.35 s |
-| Speedup and 95% interval | 2.573× [2.531, 2.611] | 2.308× [2.268, 2.338] |
-| Trunk passes across all seeds | 10,000 → 4,225 | 8,400 → 3,553 |
-| Mean time per trunk pass¹ | 1,066.7 → 817.0 ms | 1,791.7 → 1,615.5 ms |
-| Highest sampled GPU memory² | 37,608 → 28,970 MiB | 33,903 → 28,477 MiB |
-| Mean top-1 DockQ | 0.48801 → 0.48030 | 0.49171 → 0.49281 |
+| Wall time in seconds, original → default | 12,525.73 → 4,867.31 | 23,396.67 → 10,069.62 |
+| Speedup and paired 95% interval | 2.573× [2.531, 2.610] | 2.323× [2.293, 2.348] |
+| Trunk passes across 500 seeds | 10,000 → 4,225 | 10,000 → 4,213 |
+| Mean time per trunk pass (ms) | 1,066.7 → 817.0 | 2,050.2 → 1,852.6 |
+| Largest sampled usage (MiB) | 37,608 → 28,970 | 38,285 → 28,601 |
+| Mean top-1 DockQ | 0.48801 → 0.48030 | 0.48399 → 0.48245 |
 | Median top-1 DockQ | 0.62340 → 0.65029 | 0.61475 → 0.64027 |
-| Mean absolute paired DockQ change | 0.03595 | 0.03779 |
-| Drops / gains over 0.05 | 6 / 6 | 5 / 8 |
+| Mean ΔDockQ and paired 95% interval | -0.00771 [-0.03003, 0.01265] | -0.00154 [-0.02097, 0.01815] |
+| Mean absolute ΔDockQ | 0.03595 | 0.03681 |
+| Losses / gains larger than 0.05 | 6 / 6 | 6 / 8 |
+| Inputs with a different top seed or sample | 72 | 85 |
+| DockQ > 0.23 | 63 → 62 | 63 → 62 |
+| DockQ > 0.49 | 59 → 57 | 58 → 59 |
+| DockQ > 0.80 | 30 → 30 | 30 → 31 |
 
-¹ Divide each case's trunk time by its actual pass count, then average over cases. This includes graph capture and setup.
+Per-pass time averages each input’s trunk time divided by its actual pass count. It includes graph capture and setup. Whole-device memory samples were recorded at 500 ms for the original H100 run and 200 ms for other runs. Brief peaks can be missed.
 
-² Whole-device samples at 500 ms for the original H100 run and 200 ms for other runs. Short-lived peaks may be missed.
+### Frozen A100 holdout
 
-For the 84 inputs common to the two panels, H100 took 9,288.57 → 3,623.17 s (2.564×). Mean top-1 DockQ changed from 0.48324 to 0.48981, with four drops over 0.05. The original scores themselves vary across GPU types.
+The original 84-case A100 comparison excluded nine screening cases and seven related cases. It took 17,288.62 → 7,490.35 seconds (2.308×, 95% interval [2.268, 2.338] from 50,000 draws across 62 groups). Mean top-1 DockQ changed from 0.49171 to 0.49281 with five losses over 0.05. H100 on these inputs took 9,288.57 → 3,623.17 seconds (2.564×) with mean DockQ 0.48324 → 0.48981 and four losses over 0.05.
+
+The 84-case A100 ablation that restored outgoing projections to floating point took 2.08% longer. Of the 62 groups, 31 improved and 31 declined. Mean absolute deviation decreased, while mean top-1 DockQ fell to 0.48243. The shipped profile keeps those projections quantized and has no target-specific exceptions.
 
 ### Sequence length
 
@@ -40,32 +47,69 @@ For the 84 inputs common to the two panels, H100 took 9,288.57 → 3,623.17 s (2
 | H100 | ≤384 | 29 | 2.315× | 0.51958 → 0.52917 | 1 |
 | H100 | 385–699 | 58 | 2.588× | 0.50712 → 0.50233 | 4 |
 | H100 | ≥700 | 13 | 2.660× | 0.33231 → 0.27298 | 1 |
-| A100 | ≤384 | 26 | 2.106× | 0.50572 → 0.50833 | 2 |
-| A100 | 385–699 | 53 | 2.338× | 0.52881 → 0.52923 | 3 |
-| A100 | ≥700 | 5 | 2.378× | 0.02558 → 0.02601 | 0 |
+| A100 | ≤384 | 29 | 2.104× | 0.51948 → 0.52171 | 2 |
+| A100 | 385–699 | 58 | 2.336× | 0.51596 → 0.51194 | 4 |
+| A100 | ≥700 | 13 | 2.391× | 0.26218 → 0.26328 | 0 |
 
-The long H100 group is sensitive to one large regression, 9WC7. All five long A100 cases started with low scores. The long-input results provide limited evidence about preservation of high-scoring predictions.
+### Individual losses
 
-### All top-1 DockQ drops larger than 0.05
+All declines in top-ranked DockQ larger than 0.05 between original cf-cuda and the default profile are listed below. The [full table](benchmarks/cases.csv) also contains gains and each input’s ranking choices.
 
-| GPU | PDB and signed change |
-|---|---|
-| H100 80 GB | 9WC7 −0.70712, 12UB −0.51332, 9Y0E −0.16676, 9N5I −0.09156, 9Q24 −0.07502, 9NPG −0.06145 |
-| A100 80 GB | 9XTH −0.55453, 9RH2 −0.15069, 9Y0E −0.13780, 9Q69 −0.07001, 9NPG −0.06227 |
+- **H100** 9WC7 -0.70712, 12UB -0.51332, 9Y0E -0.16676, 9N5I -0.09156, 9Q24 -0.07502, 9NPG -0.06145.
+- **A100** 9XTH -0.55453, 12UB -0.32499, 9RH2 -0.15069, 9Y0E -0.13780, 9Q69 -0.07001, 9NPG -0.06227.
 
-The 84-case A100 ablation that restored outgoing projections to floating point took 2.08% longer. Of the 62 groups, 31 improved and 31 declined. Mean absolute deviation decreased, while mean top-1 DockQ fell to 0.48243. The shipped profile keeps those projections quantized and has no target-specific exceptions.
+### When did the losses appear?
 
-## Where the time went
+These selected examples show the top-ranked DockQ at each stage. A change can reflect a different ranking winner, a different structure, or both. The same-count stage changes several kernels and precision choices together. It cannot identify the effect of a single projection.
 
-| Contribution to total time saved | H100 | A100 |
-|---|---:|---:|
-| Fewer trunk passes | 71.56% | 85.40% |
-| Faster individual passes | 23.12% | 10.70% |
-| Diffusion | 2.97% | 3.90% |
-| Confidence | 0.27% | ~0% |
-| Process and other overhead | 2.08% | 0.01% |
+| GPU | Input | Original | Same counts | 20 passes, 144 steps | Adaptive, 144 steps | Adaptive passes per seed, mean |
+|---|---|---:|---:|---:|---:|---:|
+| H100 | 12UB | 0.52618 | 0.00640 | 0.00640 | 0.01286 | 11.0 |
+| A100 | 12UB | 0.35467 | 0.02779 | 0.02779 | 0.02968 | 8.8 |
+| H100 | 9WC7 | 0.71905 | 0.69197 | 0.69200 | 0.01193 | 8.0 |
+| A100 | 9XTH | 0.63438 | 0.85982 | 0.85973 | 0.07985 | 8.0 |
 
-For each input with total trunk passes `P` and average time per pass `t`, attribute `(P₀ − P₁)(t₀ + t₁)/2` to fewer passes and `(t₀ − t₁)(P₀ + P₁)/2` to faster passes. Sum seconds before computing percentages. Diffusion and confidence use measured time differences. The remaining wall time is the residual. Rounding can affect totals. This accounting cannot isolate every CUDA change.
+## Measured effect of the budget changes
+
+![Time for each of the four budgets](benchmarks/figures/budget.png)
+
+At each stage, time saved is the preceding row’s total wall time minus the current total. The incremental ratios multiply to the overall speedup. Implementing the changes in a different order could change each contribution. The first comparison includes kernel, precision and dispatch changes together.
+
+| GPU | Change | Seconds saved | Share of total | Incremental ratio and 95% interval | Mean ΔDockQ vs previous | Losses > 0.05 vs previous |
+|---|---|---:|---:|---:|---:|---:|
+| H100 | Same counts, v8 implementation | 2,654.89 | 34.67% | 1.269× [1.264, 1.274] | +0.00281 | 5 |
+| H100 | 200 → 144 diffusion steps | 224.90 | 2.94% | 1.023× [1.021, 1.026] | +0.00033 | 1 |
+| H100 | 20 → 8–20 trunk passes | 4,778.63 | 62.40% | 1.982× [1.948, 2.010] | -0.01086 | 8 |
+| A100 | Same counts, v8 implementation | 1,989.48 | 14.93% | 1.093× [1.090, 1.096] | +0.00343 | 4 |
+| A100 | 200 → 144 diffusion steps | 468.59 | 3.52% | 1.022× [1.021, 1.024] | -0.00057 | 1 |
+| A100 | 20 → 8–20 trunk passes | 10,868.98 | 81.56% | 2.079× [2.050, 2.103] | -0.00439 | 8 |
+
+[All four budgets per input](benchmarks/budgets.csv) · [Summary, intervals and losses for each stage](benchmarks/summary.json)
+
+### Five-way checks on the same physical GPU
+
+Each of eight inputs per GPU ran all four configurations and a fresh native build at default settings. We alternated the order by input. This subset covers 236–911 tokens and deliberately includes sensitive examples. Use it for deployment checks. Its case mix differs from the full panel.
+
+| GPU | v8 SIF → source, seconds | SIF / source | Identical files | Same top pick | Max absolute ΔDockQ |
+|---|---:|---:|---:|---:|---:|
+| H100 80 GB | 541.11 → 535.95 | 1.010× | 640/640 | 8/8 | 0 |
+| A100 80 GB | 1,115.96 → 1,112.70 | 1.003× | 640/640 | 8/8 | 0 |
+
+| GPU | Same pass counts | Same top CIF | Same CIFs | Same summaries | Same full confidence files | Same rankings |
+|---|---:|---:|---:|---:|---:|---:|
+| H100 | 8/8 | 8/8 | 200/200 | 200/200 | 200/200 | 40/40 |
+| A100 | 8/8 | 8/8 | 200/200 | 200/200 | 200/200 | 40/40 |
+
+[Individual five-way measurements](benchmarks/paired.csv) include changes in DockQ and timing for each input. The ratios compare summed times. They include the difference between native and container startup. Compiler versions, drivers, runtime libraries and other inputs can change these results.
+
+As a check on the different measurement batches, the table below repeats the speed breakdown using only the eight fresh, same-device comparisons. The last column is the range across individual inputs, including startup.
+
+| GPU | Implementation | Fewer steps | Fewer passes | Overall vs original | SIF / source range |
+|---|---:|---:|---:|---:|---:|
+| H100 | 1.269× | 1.020× | 1.976× | 2.559× | 0.983–1.130× |
+| A100 | 1.092× | 1.019× | 2.106× | 2.344× | 0.987–1.022× |
+
+## Implementation
 
 - **Common path.** The stopping rule starts measuring distances at pass 6. Both global and cross-chain RMS changes must stay below 0.35 Å twice consecutively before stopping at pass 8 or later. The default sampler keeps the first 121 stochastic updates and the endpoint on the original 200-step grid. The final 79 updates become 23. Fused projection kernels combine gate, layout conversion and residual operations to reduce memory traffic.
 - **H100.** The profile protects the four MSA blocks and both ends of the Pairformer. It uses FP8 E4M3 in P4–P39 (zero-based) with FP32 accumulation. Long Triangle Attention uses asynchronous TMA loads, double buffering and shared bias. In a separate ten-length microbenchmark the selected row and column attention stripes ran 1.229× faster than their reference kernels. This is a kernel-only measurement.

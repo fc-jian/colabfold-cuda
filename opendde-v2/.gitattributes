@@ -1,4 +1,5 @@
 * text eol=lf
+*.png binary
 # Context-only patch lines contain one space.
 *.patch whitespace=-blank-at-eol
 # Keep the trailing newlines of the archived SHA-256 inputs.

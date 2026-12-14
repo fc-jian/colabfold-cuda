@@ -79,13 +79,25 @@ The original-engine comparisons use 20 trunk passes, 200 diffusion steps and MSA
 
 ### Paired image results
 
-All 560 files across 7 pairs matched byte for byte. Every pair selected the same top-ranked candidate with the same DockQ. The following comparisons cover the RTX 3090 fallback against original cf-cuda.
+All 1,440 files across 18 pairs matched byte for byte. Every pair selected the same top-ranked candidate with the same DockQ. The optimized path on A100 and H100 uses the unmodified v8 image as its control. The forced rows use --original. Other comparisons use the original cf-cuda image.
 
 | GPU | Model | Input / tokens | Control | Pairs | Total seconds, control → v9 | Control / v9 | Top-1 DockQ, both | v9 peak MiB |
 |---|---|---|---|---:|---:|---:|---:|---:|
+| A100 80 GB | Mol-1 | 9HO4 / 236 | original | 4 | 244.67 → 247.01 | 0.991× | 0.95816 | 12,467 |
+| A100 80 GB | OpenDDE v2 | 9HO4 / 236 | original (forced) | 1 | 51.30 → 50.57 | 1.014× | 0.93827 | 10,625 |
+| A100 80 GB | OpenDDE v2 | 9HO4 / 236 | v8 | 1 | 24.95 → 24.74 | 1.009× | 0.93579 | 10,401 |
+| A100 80 GB | Protenix v2 | 9HO4 / 236 | original | 1 | 30.21 → 27.67 | 1.092× | 0.97062 | 9,935 |
+| H100 80 GB | Mol-1 | 9HO4 / 236 | original | 1 | 22.92 → 23.08 | 0.993× | 0.95810 | 12,620 |
+| H100 80 GB | OpenDDE v2 | 9HO4 / 236 | original (forced) | 1 | 27.77 → 27.77 | 1.000× | 0.93837 | 10,808 |
+| H100 80 GB | OpenDDE v2 | 9HO4 / 236 | v8 | 1 | 14.65 → 13.07 | 1.121× | 0.93479 | 10,714 |
+| H100 80 GB | Protenix v2 | 9HO4 / 236 | original | 1 | 18.53 → 15.97 | 1.160× | 0.97738 | 10,120 |
 | RTX 3090 24 GB | Mol-1 | 9HO4 / 236 | original | 2 | 196.50 → 197.00 | 0.997× | 0.95806 | 12,305 |
 | RTX 3090 24 GB | OpenDDE v2 | 9HO4 / 236 | original | 2 | 267.34 → 269.65 | 0.991× | 0.93815 | 10,463 |
 | RTX 3090 24 GB | OpenDDE v2 | 9XTH / 466 | original | 1 | 512.99 → 507.89 | 1.010× | 0.30633 | 17,755 |
 | RTX 3090 24 GB | Protenix v2 | 9HO4 / 236 | original | 2 | 115.76 → 115.11 | 1.006× | 0.97727 | 9,771 |
 
 The RTX 3090 ran 9HO4 in both orders and 9XTH once. Times are sums across pairs. A ratio below one means v9 took longer. Whole-device memory was sampled every 200 ms and can miss brief peaks. [Individual measurements](validation.csv) include both orders and in-engine timings.
+
+**A100 Mol-1 load time**
+
+On two nodes the first engine to run reported a long initial load, 72.0 seconds for v9 on one and 69.8 seconds for the original on the other. The second engine reported 1.0 second in each pair. We then reversed the order on both nodes. These repeat pairs totaled 87.70 seconds for original cf-cuda and 87.82 seconds for v9. The table retains all four pairs, including startup. The CSV sums trunk passes across all five seeds and lists diffusion steps per sample.
