@@ -4,9 +4,11 @@
 
 本分支从 [sokrypton/colabfold-cuda 的 b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9) 派生，提供定稿 v8 的 H100 和 A100 内核、精度策略、自适应停步和显存调度。优化代码位于 `opendde-v2/`，原来的 `./build.sh` 和 `./cf-af3` 保留上游行为。这里提供原生源码构建，模型权重、CCD、评测输入和 SIF 均未随仓库上传。
 
-**RTX 3090 24 GB 暂不支持。** 定稿 SIF 的 `--show-target` 虽然会显示 `sm80`，但 3090 的实际算力为 8.6，公开入口和内部 INT8 引擎均拒绝运行。236-token 输入在硬件检查阶段退出，未出现显存不足，也未生成候选。详见[实机兼容性检查](BENCHMARKS.md#hardware-checks)。
+**RTX 3090 可用 [v9 镜像](sif/)。** v9 只在单张可见 A100 或 H100 上为 OpenDDE v2 选择 v8，其余设备或模型按原始 cf-af3 的能力运行。已在 RTX 3090 24 GB 上实测 OpenDDE v2、Mol-1 和 Protenix v2，三者的输出均与原版逐字节一致。镜像可用 `--original --model=opendde_v2` 强制原版，用 `--show-target` 查看 `route`。原生优化构建和[原 v8 镜像](BENCHMARKS.md#hardware-checks)仍限 A100 和 H100。封装 v9 需提供两个原始镜像。
 
 ## 速度和精度
+
+以下整体提速包含减少主干轮数和扩散步数的收益。原版运行 20 轮和 200 步，优化默认配置运行 8–20 轮和 144 步。
 
 以下为 CUDA 12.6.77 历史测试，基线均为同型号、同显存容量的原始 cf-cuda。每例固定 101–105 五个种子，每个种子五个候选，按原生排名选出第一名计算 DockQ。
 

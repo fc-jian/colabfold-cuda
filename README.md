@@ -6,7 +6,7 @@ This branch adds a single-GPU OpenDDE v2 inference engine for **NVIDIA H100 and 
 
 The starting point is [sokrypton/colabfold-cuda at b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9), the revision used for the v8 experiments. This is an independent fork.
 
-**RTX 3090 (SM86) is unsupported.** The v8 image can report `sm80` for this card during discovery, but both the public launcher and the INT8 engine reject it. See the [hardware checks](opendde-v2/BENCHMARKS.md#hardware-checks).
+**RTX 3090 and other models.** The [optional v9 SIF](opendde-v2/sif/) automatically uses original cf-af3 on a 3090 or when a different model is requested. On a 24 GB RTX 3090 we verified matching OpenDDE v2, Mol-1 and Protenix v2 outputs against original cf-cuda. Use `--original --model=opendde_v2` to force the original path. The [native optimized build and v8 SIF](opendde-v2/BENCHMARKS.md#hardware-checks) still require a single H100 or A100. Repacking v9 requires both prior images.
 
 ## Results against original cf-cuda
 
@@ -17,7 +17,7 @@ Historical v8 engine measurements with matched inputs on the same GPU model and 
 | H100 80 GB | 100 | 12,525.73 → 4,867.31 s | **2.573×** | 0.48801 → 0.48030 | 6/100 |
 | A100 80 GB | 84 | 17,288.62 → 7,490.35 s | **2.308×** | 0.49171 → 0.49281 | 5/84 |
 
-**Most of the time saved comes from early stopping.** The original control ran 20 trunk passes and 200 diffusion steps. This branch defaults to 8–20 passes and 144 steps. Average trunk time per pass improved by 1.306× on H100 and 1.109× on A100.
+**The headline speedups include fewer trunk passes and diffusion steps.** The original control ran 20 trunk passes and 200 diffusion steps. This branch defaults to 8–20 passes and 144 steps. Average trunk time per pass improved by 1.306× on H100 and 1.109× on A100.
 
 **Individual results can change substantially.** On H100, top-1 DockQ for 12UB went from 0.52618 to 0.01286. Check [losses, timing definitions and evaluation limits](opendde-v2/BENCHMARKS.md) before choosing a profile. The tables describe earlier GPU runs with CUDA 12.6. Rebuilding with a different compiler or running new inputs may change speed, ranking and quality.
 

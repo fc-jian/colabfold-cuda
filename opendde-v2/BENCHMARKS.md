@@ -100,4 +100,4 @@ A fresh recursive clone of [819ee6c8](https://github.com/fc-jian/colabfold-cuda/
 | Public image batch and release runner | Both exited with code 2 before inference. The [native dispatcher](dispatch.cpp) also requires 8.0 or 9.0. |
 | Embedded SM80 engine, diagnostic only | Loaded the input, then exited with code 2 at the [INT8 hardware check](sm80/src/cf7_ampere.cuh#L14-L19). The engine requires `ccOf() == 80`. Peak sampled usage was 6,277 MiB. |
 
-The failure was a hardware compatibility check. No out-of-memory error occurred and no candidates were produced. There is no inference time or DockQ measurement for this card.
+The failure was a hardware compatibility check. No out-of-memory error occurred and no candidates were produced. This result applies to v8. The [v9 image](sif/README.md#validation) selects the original SM80 binary on the same card. Its estimates compare against the original SIF, independently of the optimized-engine benchmarks above.
