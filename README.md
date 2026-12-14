@@ -8,13 +8,21 @@ The starting point is [sokrypton/colabfold-cuda at b3b5187](https://github.com/s
 
 ## Inference defaults in version 10
 
+[Use the 10.0 image](opendde-v2/sif/README.md#using-an-existing-release) · [Build manifest](opendde-v2/sif/reference-v10/manifest.json) · [SHA-256 checksums](opendde-v2/sif/reference-v10/FILES.sha256) · [22 same-card comparisons](opendde-v2/sif/reference-v10/paired.csv)
+
+**Upgrading from 9.0**
+
+`cf-cuda-od2-fast-x64-cu12.sif` kept the same filename. Check `--info` for 10.0 and use the `run5x5.py` packaged with that image. RTX 3090 and RTX 4090 now select `portable` for OpenDDE v2. Use `--original` to request the upstream engine explicitly. The [migration guide](opendde-v2/sif/README.md#migrating-from-90) explains cycle counts and how to verify a copy. This repository provides source, build instructions and checksums. Obtain the image separately or [build it locally](opendde-v2/sif/README.md#build-the-image).
+
 | Model | Trunk passes per seed | Diffusion updates | Default engine |
 |---|---:|---:|---|
 | OpenDDE v2 | 8–20, adaptive | 144, nonuniform | Optimized on one visible H100 or A100, portable elsewhere |
 | Mol-1 | 20, fixed | 144, nonuniform | Portable |
 | Other supported models, including Protenix v2 | 10, fixed | 200 | Portable |
 
-`--min-cycle` and `--max-cycle` both **include the first pass**. Set them equal for a fixed count. `--steps` controls the sampler independently. The old extra-recycle flags are rejected at the new launchers. The original engine remains available via `--original`. See the [version 10 validation](opendde-v2/sif/README.md#validation) for matched-count and default comparisons. Earlier images have different command lines and device selection.
+`--min-cycle` and `--max-cycle` both **include the first pass**. Set them equal for a fixed count. `--steps` controls the sampler independently. For the previous OpenDDE v2 setting of 19 additional recycles, use `--min-cycle 20 --max-cycle 20`. Add `--steps 200` to match the original benchmark budget.
+
+The [version 10.0 validation](opendde-v2/sif/validation-v10.md) includes 68 measurements on four GPU models. It covers four OpenDDE v2 cases per RTX card and one per 80 GB H100 or A100. The [100-case results](opendde-v2/BENCHMARKS.md) are from v8.
 
 ## RTX 3090 and RTX 4090 tests
 
@@ -126,7 +134,7 @@ The last row matches the control's work budget while retaining mixed precision a
 
 ### Memory-aware 5 × 5 inference
 
-For the benchmark protocol, supply the actual unexpanded token count. The example assumes 600 tokens. Use a new work directory on every run.
+This example uses the standalone H100/A100 build. For a SIF, use [the launcher inside the release directory](opendde-v2/sif/README.md#using-an-existing-release). Supply the actual unexpanded token count. The example assumes 600 tokens. Use a new work directory on every run.
 
 ```bash
 python3 opendde-v2/run5x5.py job.json results-600 \

@@ -1,0 +1,44 @@
+{
+  "version": "10.0",
+  "application": "cf-cuda",
+  "revision": "b3b5187eb624132aa8ab1593cad1dd4793c9d7d9",
+  "cuda": "12.6.77",
+  "original_sha256": "e68af37da2007cf6b9b6de9a765ae2d947d3e96b3cec50555b2d11a436b71bd9",
+  "default_model": "opendde_v2",
+  "optimized": "OpenDDE v2 on one visible H100 or A100",
+  "portable": "Other supported devices, other models or --portable, native projection precision",
+  "original": "--original explicitly selects the unmodified engine",
+  "cycles": {
+    "opendde_v2": [
+      8,
+      20,
+      144
+    ],
+    "mol1": [
+      20,
+      20,
+      144
+    ],
+    "other": [
+      10,
+      10,
+      200
+    ]
+  },
+  "engines": {
+    "sm80": {
+      "original": "ff195026acc2221c10c98c0d06237d2e7ad0b5af31d398e4c4dfad36114352a5",
+      "optimized": "5d74a044c6a0adac6fbdb00ea66b9d05a2d0dc8fa5e7a01b8a9d4229dc801f41",
+      "portable": "ccf839098b1614ca373150a9b38b5ff90f74602e4c5b78b1d21795237276c5fb"
+    },
+    "sm90a": {
+      "original": "b9a4da3bee776956157392ebc9ff638f60634ae0d529b56b8096c6fe084e25e9",
+      "optimized": "9b474b978c1980c6d1e8d4d15791be392fd206adf3cc05d1286cfe30daa66446",
+      "portable": "5951900538e9daee72592657ca296f00599b5171881fa8d8e96e67bf61037e58"
+    }
+  },
+  "route_tests": 297,
+  "dispatcher": "c14d85a10cb509fa638cc4f845de69677741e55a8b2c0122f725d56fee0ed71b",
+  "sha256": "59eb662173abe784d8a483e993406a2888902e1ab9e7bea992e9cbaddc3e9144",
+  "size": 459280384
+}

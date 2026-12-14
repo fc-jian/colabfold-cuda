@@ -2,9 +2,21 @@
 
 [Build and run](../README.md) · [中文说明](README.zh-CN.md)
 
+## Choosing the matching results
+
+| Question | Evidence | Scope |
+|---|---|---|
+| How did the standard 10.0 image compare with original cf-cuda? | [22 same-card pairs](sif/reference-v10/paired.csv) · [68 runs](sif/validation-v10.csv) · [Protocol and losses](sif/validation-v10.md) | Three models, four GPU models. OpenDDE v2 had four cases per RTX card and one each on H100 and A100. |
+| What changes if stopping is stricter? | [Paired thresholds](benchmarks/early-stopping/README.md) | A separate experimental build, eight inputs across twelve device and input combinations. The paired fixed 20/144 run isolates stopping. |
+| Where do the H100 and A100 100-case results come from? | [Matched 80 GB results](#matched-80-gb-results) | Historical v8 deployment measurements, with original cf-cuda as the reference on each GPU model. |
+
+The 10.0 tables list pass counts for seeds 101–105 in order. The v8 tables below sum those counts. Use the [10.0 image guide](sif/README.md#migrating-from-90) for current CLI syntax.
+
 The 100-case panels compare original cf-cuda with the engines packaged in the v8 release. The [rebuild check](#five-way-checks-on-the-same-physical-gpu) also compares the actual release SIF and the GitHub source build directly. All use CUDA 12.6.77. Run `python3 opendde-v2/benchmarks/verify.py` from the repository root to [check the public tables](benchmarks/verify.py) with the Python standard library. The check recomputes the ratios and summary statistics from the CSV files. It requires no models, structures or GPU.
 
 ## Protocol
+
+The commands and cohort definitions below describe the historical v8 comparison. The legacy recycle flag belongs to the unmodified upstream executable. The 10.0 launcher expresses this control as `--min-cycle 20 --max-cycle 20 --steps 200` with an explicit model and `--original`.
 
 - The baseline is original cf-cuda at [b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9), with OpenDDE v2, `--recycles=19 --steps=200`, the same GPU model and capacity, and the same prepared inputs, MSAs, templates and weights. Both paths used a 1,280 MSA cap and seeds 101–105 with five samples each.
 - Take the highest native ranking score across all 25 candidates from the full-precision CSV. Resolve ties by ascending seed, then sample index. Evaluate just that candidate against the reference using DockQ 2.1.3 with a fixed chain mapping and the antibody and antigen chains grouped into their respective sides. References are used only for evaluation.

@@ -2,11 +2,13 @@
 
 [English README](../README.md) · [基准测试与逐例精度变化](BENCHMARKS.md) · [上游原始说明](../README.upstream.md)
 
-本分支从 [sokrypton/colabfold-cuda 的 b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9) 派生，提供定稿 v8 的 H100 和 A100 内核、精度策略、自适应停步和显存调度。优化代码位于 `opendde-v2/`，原来的 `./build.sh` 和 `./cf-af3` 保留上游行为。这里提供原生源码构建，模型权重、CCD、评测输入和 SIF 均未随仓库上传。
+本分支基于 [sokrypton/colabfold-cuda 的 b3b5187](https://github.com/sokrypton/colabfold-cuda/commit/b3b5187eb624132aa8ab1593cad1dd4793c9d7d9)。10.0 镜像在 Linux x86-64 上提供优化、通用和原版三个入口，覆盖 SM 8.x 和 9.0。`./build.sh` 和 `./cf-af3` 保留上游行为。仓库提供源码、构建方法和校验信息，镜像、模型、CCD 及输入需另行准备。
 
 ## 10.0 镜像的默认设置
 
-[镜像和运行方式](sif/)适用于 SM8x 和 SM90，包含 RTX 3090。下文的独立优化版构建适用于单张 A100 或 H100 上的 OpenDDE v2。可用 `--show-target` 核对 `route`、`min_cycle`、`max_cycle`、`steps` 和 `base`，用 `--original` 显式选择上游引擎。
+[运行与构建](sif/README.md) · [实测版清单](sif/reference-v10/manifest.json) · [SHA-256](sif/reference-v10/FILES.sha256) · [22 组同卡对照](sif/reference-v10/paired.csv) · [68 次测量](sif/validation-v10.csv)
+
+**从 9.0 迁移时请同时更换镜像和同目录的 `run5x5.py`。** 文件名仍为 `cf-cuda-od2-fast-x64-cu12.sif`，用 `--info` 确认 10.0。旧的 19 次额外回收对应 `--min-cycle 20 --max-cycle 20`。追加 `--steps 200` 可匹配原始基准的计算次数。需要原版引擎时显式指定模型和 `--original`。
 
 | 模型 | 主干总轮数 | 扩散步数 | 默认引擎 |
 |---|---:|---:|---|
@@ -15,6 +17,18 @@
 | 其余受支持模型，含 Protenix v2 | 固定 10 | 200 | 通用引擎 |
 
 `--min-cycle` 和 `--max-cycle` 均包含第一次主干计算，设成相同值就固定执行。仅给一端时沿用模型的另一端默认值，若越界则将未指定的一端移到给定值。新入口拒绝旧的额外回收次数参数。通用引擎沿用原模型的投影精度，按张量形状选择注意力、门控和归一化内核。[本版实测](sif/README.md#validation)区分等预算和默认预算。
+
+### 核对本地镜像
+
+将 `REL` 设为本地发布目录。在仓库根目录执行第一段命令可对照实测版的五个文件。自行构建的镜像可以有不同的哈希，使用该次构建生成的 `FILES.sha256` 和运行器。
+
+```bash
+CHECKS="$PWD/opendde-v2/sif/reference-v10/FILES.sha256"
+(cd "$REL" && sha256sum -c "$CHECKS")
+python3 -B "$REL/run5x5.py" --help
+```
+
+在单卡环境按[镜像使用方法](sif/README.md#using-an-existing-release)设置运行时，保留调度器分配的设备。`--show-target` 的 `route` 才是实际选路。A100 和两款 RTX 都能显示 `target=sm80`。OpenDDE v2 在 RTX 3090、4090 上默认选择 `portable`。运行完成后检查 `result.json` 中的 `engine`、`isolated` 和 `route.phases`。
 
 ## 3090 和 4090 实测
 
@@ -69,6 +83,8 @@
 
 ## 构建
 
+以下独立构建只用于单张 H100 或 A100 上的 OpenDDE v2。RTX、其他模型和完整 SIF 请使用[通用引擎与打包说明](sif/README.md#build-the-image)。
+
 在 Linux x86-64 上使用 Git、GNU patch、Python 3.9 以上、兼容 CUDA 的 C++17 编译器和完整 CUDA Toolkit。运行需要相应的 NVIDIA 驱动、cuBLAS 和 libzstd。两套引擎已在 WSL 的 Ubuntu 22.04 上使用 CUDA 13.2 和 GCC 11 编译、链接，并经 `cuobjdump` 核对设备代码。上面的实机推理对照使用 Linux 下的 CUDA 12.6.77 构建。
 
 ```bash
@@ -112,7 +128,7 @@ BIN=opendde-v2/build/opendde-v2
 
 ## 5 × 5 推理与显存策略
 
-下面以展开前 600 个 token 为例。请填写输入实际 token 数，并指定尚未存在的工作目录。
+下面是 H100/A100 独立构建的启动器示例。使用 SIF 时请运行 `"$REL/run5x5.py"`。此处以展开前 600 个 token 为例。请填写输入实际 token 数，并指定尚未存在的工作目录。
 
 ```bash
 python3 opendde-v2/run5x5.py job.json results-600 \

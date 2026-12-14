@@ -1,6 +1,8 @@
 # Version 10.0 GPU validation
 
-[Image and cycle controls](README.md) · [68 measured runs](validation-v10.csv) · [Earlier 100-case study](../BENCHMARKS.md)
+[Image and cycle controls](README.md) · [Reference manifest](reference-v10/manifest.json) · [22 pairs](reference-v10/paired.csv) · [68 measured runs](validation-v10.csv) · [Historical v8 study](../BENCHMARKS.md)
+
+The paired CSV places each original cf-cuda control alongside the 10.0 default on the same physical GPU. The 22 pairs comprise ten OpenDDE v2, six Mol-1 and six Protenix v2 comparisons. The 68-run table includes those 44 runs plus 24 intermediate configurations. Slash-separated pass counts follow seed order 101–105. For group speedups divide total original seconds by total default seconds. DockQ changes are default minus original, with one top-ranked score per input.
 
 The [paired stopping study](../benchmarks/early-stopping/) compares thresholds of 0.35, 0.20 and 0.10 Å with fixed 20 passes, all at 144 steps. It includes four additional inputs on RTX 4090. The standard 10.0 threshold remains 0.35 Å.
 
