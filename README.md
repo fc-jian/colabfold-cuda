@@ -29,6 +29,8 @@ OpenDDE v2, four selected cases per GPU, five seeds and five samples per seed. E
 
 Speed depends on the stopping point. On the 3090, 10ND and 9XTH lost more than 0.35 DockQ. 9XTH also varied between two original-image runs. These four inputs cannot establish a population-wide accuracy estimate. The [breakdown](opendde-v2/sif/validation-v10.md) separates matched counts, shorter diffusion and early stopping. The Mol-1 and Protenix v2 matched-count checks on four GPU models matched 960/960 files.
 
+A [follow-up experiment](opendde-v2/benchmarks/early-stopping/) tested stricter stopping on both RTX cards. At 0.20 Å, mean top-ranked DockQ on the four RTX 4090 cases rose from 0.44477 to 0.66329. Speedup fell from 1.991× to 1.221× in these paired runs. On four additional inputs, the tighter threshold increased runtime with little change in quality. On the RTX 3090, 9XTH lost 0.226 DockQ against the same-card fixed 20-pass control at 0.20 Å. The standard image retains 0.35 Å.
+
 ## Results against original cf-cuda in the v8 study
 
 **At 20 trunk passes and 200 diffusion steps, v8 achieved a 1.269× speedup on H100 and 1.093× on A100.** With both a shorter diffusion schedule and adaptive recycling, the overall speedups were 2.573× and 2.323×. Each GPU has 80 GB. Its control is original cf-cuda on the same model and capacity.

@@ -2,6 +2,8 @@
 
 [Image and cycle controls](README.md) · [68 measured runs](validation-v10.csv) · [Earlier 100-case study](../BENCHMARKS.md)
 
+The [paired stopping study](../benchmarks/early-stopping/) compares thresholds of 0.35, 0.20 and 0.10 Å with fixed 20 passes, all at 144 steps. It includes four additional inputs on RTX 4090. The standard 10.0 threshold remains 0.35 Å.
+
 ## OpenDDE v2 on RTX 3090 24 GB
 
 Across four inputs the default took **515.28 s** versus **1060.54 s** for original cf-cuda, a **2.058×** ratio of total process times. Mean top-ranked DockQ changed from **0.64064** to **0.43651**. 2 of four inputs lost more than 0.05. These selected cases include previous compatibility tests and inputs with different stopping behavior. They are too few to estimate population accuracy.
